@@ -4,7 +4,7 @@
 
 Start your ASP.NET Core API and React, Angular, or Expo dev server with one command. Each service has a scrollable log tab. Press **Ctrl+U** to see their listening addresses, or restart one service while the other keeps running.
 
-**New in 0.7.2.** NetReact detects Expo projects, starts their npm script, and displays Metro URLs alongside ASP.NET Core. The interactive CLI also includes responsive tabs and service failure details.
+**New in 0.7.3.** The **Services** panel shows warning and error counts for each service and its latest diagnostic when space allows. The panel adapts to narrow terminals, and Expo projects have a dedicated **Expo** log tab.
 
 [Install](#install) · [Set up your app](#set-up-your-own-app) · [Angular](#angular-projects) · [YAML reference](#configuration-reference) · [CLI walkthrough](#cli-walkthrough) · [Troubleshooting](#troubleshooting)
 
@@ -152,7 +152,7 @@ Press **Ctrl+D** here to stop only the frontend. Press it again to start it whil
 
 The **Services** box sits below **Session activity** and shows live service states and listening URLs. Press **Ctrl+U** from a service tab to return to **NetReact**. A service shows **Fetching URL…** for the first eight seconds of a launch while NetReact looks for a listening address. URLs that appear later show up automatically.
 
-Development builds from the source checkout show counts of recognized warning and error lines for each service. When space allows, **Services** also shows the latest relevant message. Counts reset when a service starts again.
+The **Services** panel counts recognized warnings and errors for each service. When space allows, **Services** also shows the latest relevant message. Counts reset when a service starts again.
 
 Type `clear` or `cls` to clear the session activity while services keep running. Use `restart backend` to restart one service, `restart all` to restart every service, or `help` for all session commands. On a service tab, the footer shows **Ctrl+D** to stop or start that service.
 

@@ -10,7 +10,7 @@
 
 Run an ASP.NET Core API and a React, Angular, or Expo frontend from one terminal. Switch between their logs with the arrow keys, press **Ctrl+U** to see both URLs, or restart either service independently.
 
-**New in 0.7.2.** NetReact detects Expo projects, starts their npm script, and displays Metro URLs alongside ASP.NET Core. The interactive CLI also includes responsive tabs and service failure details.
+**New in 0.7.3.** The **Services** panel shows warning and error counts for each service and its latest diagnostic when space allows. The panel adapts to narrow terminals, and Expo projects have a dedicated **Expo** log tab.
 
 [Install](#install-netreact) · [Set up your app](#set-up-your-own-app) · [Angular](#angular-projects) · [YAML reference](#configuration-reference) · [Interactive CLI](#interactive-cli) · [Troubleshooting](#troubleshooting)
 
@@ -122,7 +122,7 @@ netreact doctor
 netreact start
 ```
 
-Open the frontend service tab for Metro bundler logs, and check the **Services** box for the detected URL. The source checkout labels this tab **Expo**. Use `args: [start, --, --port, "8082"]` to pass a custom port to Expo, or type `restart frontend` in the **NetReact** tab to restart Expo while the API keeps running.
+Open the **Expo** tab for Metro bundler logs and check the **Services** panel for the detected URL. Use `args: [start, --, --port, "8082"]` to pass a custom port to Expo, or type `restart frontend` in the **NetReact** tab to restart Expo while the API keeps running.
 
 ## Configuration reference
 
@@ -169,7 +169,7 @@ Match the capitalization on disk so the same file works across platforms. When u
 
 The interactive CLI uses color and text to show each service's state. If a service fails, its failure message appears beneath its row when space allows.
 
-The source checkout also shows warning and error counts in **Services**. It counts recognized diagnostics from service output and in-session builds. A wider terminal shows labels such as **1 warn** and **2 err**, and a compact terminal uses **1W** and **2E**. When space allows, the row beneath each service shows the latest error, a failure message, or the latest warning in that order. Starting a service again clears its counts. Open the service tab or **Session activity** for the full log.
+The **Services** panel also shows warning and error counts. It counts recognized diagnostics from service output and in-session builds. A wider terminal shows labels such as **1 warn** and **2 err**, and a compact terminal uses **1W** and **2E**. When space allows, the row beneath each service shows the latest error, a failure message, or the latest warning in that order. Starting a service again clears its counts. Open the service tab or **Session activity** for the full log.
 
 The dashboard retains the existing keyboard and mouse navigation, log scrolling and search, service controls, URL detection, build confirmation, and plain-console mode. See the shortcut table below for the available controls.
 
