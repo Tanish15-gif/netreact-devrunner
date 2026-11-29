@@ -9,7 +9,7 @@
     <PackageId>NetReact.DevRunner</PackageId>
     <ToolCommandName>netreact</ToolCommandName>
     <Version>0.7.2</Version>
-    <PackageReleaseNotes>Fix backend selection during init when multiple ASP.NET Core projects are found.</PackageReleaseNotes>
+    <PackageReleaseNotes>Detect Expo projects and their Metro URLs. Improve the interactive terminal layout and show service failure details.</PackageReleaseNotes>
     <Authors>Tanish Gupta; Lakshmana Pandian P</Authors>
     <Description>Run ASP.NET Core, React, and Angular development services from one terminal.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

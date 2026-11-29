@@ -23,4 +23,7 @@ public enum ServiceUpdateKind
     Failure
 }
 
-public readonly record struct ServiceUpdate(string? Service, ServiceUpdateKind Kind, string Message);
+public readonly record struct ServiceUpdate(string? Service, ServiceUpdateKind Kind, string Message)
+{
+    public string? BuildService { get; init; }
+}
