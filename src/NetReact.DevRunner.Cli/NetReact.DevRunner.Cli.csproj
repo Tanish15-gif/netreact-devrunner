@@ -8,9 +8,9 @@
     <PackAsTool>true</PackAsTool>
     <PackageId>NetReact.DevRunner</PackageId>
     <ToolCommandName>netreact</ToolCommandName>
-    <Version>0.7.1</Version>
+    <Version>0.7.2</Version>
     <PackageReleaseNotes>Fix backend selection during init when multiple ASP.NET Core projects are found.</PackageReleaseNotes>
-    <Authors>Tanish Gupta, Lakshmana Pandian P</Authors>
+    <Authors>Tanish Gupta; Lakshmana Pandian P</Authors>
     <Description>Run ASP.NET Core, React, and Angular development services from one terminal.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/Tanish15-gif/netreact-devrunner</RepositoryUrl>
