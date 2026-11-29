@@ -165,6 +165,20 @@ services:
 Match the capitalization on disk so the same file works across platforms. When using `netreact start --config ./config/dev.yaml`, the CLI still resolves service paths from `config/`. Review configurations before running them because each command runs with your account's permissions.
 
 ## Interactive CLI
+### Dashboard appearance and service diagnostics
+
+The interactive dashboard uses a branded **NetReact DEV RUNNER** header with service tabs that adapt to the available terminal width. Each service row shows a visual status indicator so you can quickly identify its state:
+
+| Indicator | State |
+| --- | --- |
+| ● | Ready / Started |
+| ✖ | Failed |
+| ○ | Stopped |
+| ◌ | Starting, waiting, or stopping |
+
+Live output is color-coded to distinguish successful readiness messages, errors, failures, notices, and service lifecycle updates. When a service fails, its failure message is also shown beneath that service's row. The previous failure message is cleared when the service starts again.
+
+The dashboard retains the existing keyboard and mouse navigation, log scrolling and search, service controls, URL detection, build confirmation, and plain-console mode. See the shortcut table below for the available controls.
 
 ### .NET tab — read the backend log
 
