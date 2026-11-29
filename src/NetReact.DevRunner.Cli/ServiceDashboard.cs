@@ -592,6 +592,10 @@ internal sealed class ServiceDashboard
             {
                 page.Status = update.Kind;
                 if (update.Kind == ServiceUpdateKind.Starting)
+                    page.FailureMessage = null;
+                else if (update.Kind == ServiceUpdateKind.Failure)
+                    page.FailureMessage = line;
+                if (update.Kind == ServiceUpdateKind.Starting)
                 {
                     page.Urls.Clear();
                     page.UrlLookupStarted = _clock.GetTimestamp();
@@ -607,8 +611,13 @@ internal sealed class ServiceDashboard
 
             var style = update.Kind switch
             {
-                ServiceUpdateKind.ErrorOutput or ServiceUpdateKind.Failure => ErrorStyle,
-                ServiceUpdateKind.Ready when page == _commands => SuccessStyle,
+                ServiceUpdateKind.Failure => FailureStyle,
+                ServiceUpdateKind.ErrorOutput => ErrorStyle,
+                ServiceUpdateKind.Ready => SuccessStyle,
+                ServiceUpdateKind.Notice => MutedStyle,
+                ServiceUpdateKind.Starting or ServiceUpdateKind.Started or
+                    ServiceUpdateKind.WaitingForReady or ServiceUpdateKind.Stopping or
+                    ServiceUpdateKind.Stopped => PendingStyle,
                 _ => Style.Plain
             };
             page.Log.Append(ShortenStartupPath(line), style);
@@ -744,31 +753,35 @@ internal sealed class ServiceDashboard
             var title = Current.Watching ? ".NET Watch shortcuts" : "Shortcuts";
             return Decorated($"{size.Margin}[bold #6fe0d0]{title}[/]");
         }
+
         var labels = _pages.Select(page => page == Current ? $"[{page.Title}]" : $" {page.Title} ").ToArray();
-        var brand = $"NetReact {NetReactHelp.Version}   ";
         var tabText = string.Join(' ', labels);
-        if (new Segment(tabText).CellCount() > size.ContentWidth)
+
+        var brandWidth = new Segment($"NetReact DEV RUNNER {NetReactHelp.Version}   ").CellCount();
+        if (brandWidth + new Segment(tabText).CellCount() > size.ContentWidth)
         {
-            return Line($"{size.Margin}< {Current.Title} >  {_selected + 1}/{_pages.Length}", TitleStyle);
+            if (new Segment(tabText).CellCount() > size.ContentWidth)
+                return Line($"{size.Margin}< {Current.Title} >  {_selected + 1}/{_pages.Length}", TitleStyle);
         }
 
         var tabs = string.Join(' ', labels.Select((label, i) => i == _selected
             ? $"[bold #081c1a on #6fe0d0]{Markup.Escape(label)}[/]"
             : $"[#9cabb6]{Markup.Escape(label)}[/]"));
-        var header = new Segment(brand + tabText).CellCount() <= size.ContentWidth
-            ? $"[bold]NetReact[/] [#9cabb6]{NetReactHelp.Version}[/]   {tabs}"
+
+        var header = brandWidth + new Segment(tabText).CellCount() <= size.ContentWidth
+            ? $"[bold #6fe0d0]NetReact[/] [#9cabb6]DEV RUNNER[/] [#71838e]{NetReactHelp.Version}[/]   {tabs}"
             : tabs;
+
         return Decorated(size.Margin + header);
     }
-
     private IRenderable RenderServiceRow(Page page, int width, string margin = "")
     {
-        var status = StatusLabel(page.Status);
+        var status = $"{StatusIndicator(page.Status)} {StatusLabel(page.Status)}";
         return new Paragraph { Overflow = Overflow.Crop }
             .Append(margin)
             .Append(ServiceNameColumn(page, width), ServiceNameStyle)
             .Append("  ")
-            .Append(width >= 60 ? status.PadRight(9) : status, StatusStyle(page.Status))
+            .Append(width >= 60 ? status.PadRight(11) : status, StatusStyle(page.Status))
             .Append("  ")
             .Append(ServiceAddress(page), page.HasLiveUrls ? UrlStyle : MutedStyle);
     }
@@ -797,6 +810,14 @@ internal sealed class ServiceDashboard
         foreach (var page in _pages.Take(serviceRows))
         {
             yield return RenderServiceRow(page, width);
+            
+            if (page.FailureMessage is not null)
+            {
+                var message = Segment.Truncate(
+                    new Segment(page.FailureMessage),
+                    Math.Max(1, width - 2));
+                yield return Line("! " + (message?.Text ?? ""), FailureStyle);
+            }
             if (!page.HasLiveUrls)
                 continue;
 
@@ -987,6 +1008,14 @@ internal sealed class ServiceDashboard
         _ => "Starting"
     };
 
+    private static string StatusIndicator(ServiceUpdateKind kind) => kind switch
+    {
+        ServiceUpdateKind.Ready or ServiceUpdateKind.Started => "\u25CF",
+        ServiceUpdateKind.Failure => "\u2716",
+        ServiceUpdateKind.Stopped => "\u25CB",
+        ServiceUpdateKind.Starting or ServiceUpdateKind.WaitingForReady or ServiceUpdateKind.Stopping => "\u25CC",
+        _ => "\u25CC"
+    };
     private static Style StatusStyle(ServiceUpdateKind kind) => kind switch
     {
         ServiceUpdateKind.Ready or ServiceUpdateKind.Started => SuccessStyle,
@@ -1013,6 +1042,7 @@ internal sealed class ServiceDashboard
         public string Title { get; } = title;
         public bool Watching { get; } = watching;
         public ServiceUpdateKind Status { get; set; }
+        public string? FailureMessage { get; set; }
         public long? UrlLookupStarted { get; set; }
         public HashSet<string> Urls { get; } = new(StringComparer.Ordinal);
         public bool IsActive => Status is ServiceUpdateKind.Starting or ServiceUpdateKind.Started
