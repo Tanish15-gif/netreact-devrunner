@@ -17,11 +17,24 @@ internal sealed class ServiceDashboard
     private static readonly TimeSpan LogFrameInterval = TimeSpan.FromMilliseconds(30);
     private static readonly TimeSpan IdleAfter = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan UrlStatusInterval = TimeSpan.FromMilliseconds(75);
+    private const int FullServiceColumnWidth = 68;
+    private const int ServiceNameWidth = 12;
+    private const int ServiceStatusWidth = 8;
+    private const int ServiceDiagnosticsWidth = 16;
+    private const int ServiceAddressColumn = ServiceNameWidth + ServiceStatusWidth + ServiceDiagnosticsWidth + 6;
     private static readonly Regex TerminalEscape = new(
         @"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-_])",
         RegexOptions.NonBacktracking);
     private static readonly Regex ListeningUrl = new(
         @"(?:Now listening on:|Local:|open your browser on|Web is waiting on|Waiting on)\s+(https?://\S+)", RegexOptions.NonBacktracking);
+    private static readonly Regex DiagnosticLine = new(
+        @"^\s*(?:[▲✘]\s*)?(?:npm\s+)?\[?(?<level>warning|warn|error|err!|fail|fatal|crit)(?:\]|:|\s|$)"
+        + @"|:\s*(?<level>warning|error)\s+[A-Z]+\d+\b"
+        + @"|\[vite\][^\r\n]*?\b(?:Pre-transform |Internal server )?(?<level>error|warning):",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex HostDiagnosticHeader = new(
+        @"^\s*(?:warn|fail|crit):\s+\S+\[\d+\]$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     private static readonly Style TitleStyle = new(new Color(111, 224, 208), decoration: Decoration.Bold);
     private static readonly Style ServiceNameStyle = new(decoration: Decoration.Bold);
     private static readonly Style MutedStyle = new(new Color(156, 171, 182));
@@ -592,14 +605,16 @@ internal sealed class ServiceDashboard
             {
                 page.Status = update.Kind;
                 if (update.Kind == ServiceUpdateKind.Starting)
-                    page.FailureMessage = null;
-                else if (update.Kind == ServiceUpdateKind.Failure)
-                    page.FailureMessage = line;
-                if (update.Kind == ServiceUpdateKind.Starting)
                 {
+                    page.FailureMessage = null;
+                    page.Warnings = page.Errors = 0;
+                    page.LastWarning = page.LastError = null;
+                    page.DiagnosticsAwaitingMessage = null;
                     page.Urls.Clear();
                     page.UrlLookupStarted = _clock.GetTimestamp();
                 }
+                else if (update.Kind == ServiceUpdateKind.Failure)
+                    page.FailureMessage = line;
                 else if (update.Kind is ServiceUpdateKind.Started or ServiceUpdateKind.WaitingForReady or ServiceUpdateKind.Ready)
                     page.UrlLookupStarted ??= _clock.GetTimestamp();
             }
@@ -609,25 +624,58 @@ internal sealed class ServiceDashboard
             if (update.Kind == ServiceUpdateKind.Ready && line.StartsWith("Ready at ", StringComparison.Ordinal))
                 page.Urls.Add(line["Ready at ".Length..]);
 
-            var style = update.Kind switch
+            var diagnosticPage = update.BuildService is { } target
+                ? Array.Find(_pages, candidate => candidate.Service == target)
+                : page;
+            var diagnosticText = update.BuildService is { } buildService
+                && line.StartsWith($"[{buildService}] ", StringComparison.Ordinal)
+                ? line[(buildService.Length + 3)..] : line;
+            var severity = update.Kind is ServiceUpdateKind.Output or ServiceUpdateKind.ErrorOutput
+                ? DetectSeverity(diagnosticText) : null;
+            if (update.Kind == ServiceUpdateKind.Failure && diagnosticPage?.Errors == 0)
+                severity = DiagnosticSeverity.Error;
+
+            var diagnosticsChanged = diagnosticPage?.Service is not null
+                && diagnosticPage.RecordDiagnostic(diagnosticText, update.Kind, severity);
+
+            var style = severity switch
             {
-                ServiceUpdateKind.Failure => FailureStyle,
-                ServiceUpdateKind.ErrorOutput => ErrorStyle,
-                ServiceUpdateKind.Ready => SuccessStyle,
-                ServiceUpdateKind.Notice => MutedStyle,
-                ServiceUpdateKind.Starting or ServiceUpdateKind.Started or
-                    ServiceUpdateKind.WaitingForReady or ServiceUpdateKind.Stopping or
-                    ServiceUpdateKind.Stopped => PendingStyle,
-                _ => Style.Plain
+                DiagnosticSeverity.Error => FailureStyle,
+                DiagnosticSeverity.Warning => PendingStyle,
+                _ => update.Kind switch
+                {
+                    ServiceUpdateKind.Failure => FailureStyle,
+                    ServiceUpdateKind.ErrorOutput => MutedStyle,
+                    ServiceUpdateKind.Ready => SuccessStyle,
+                    ServiceUpdateKind.Notice => MutedStyle,
+                    ServiceUpdateKind.Starting or ServiceUpdateKind.Started or
+                        ServiceUpdateKind.WaitingForReady or ServiceUpdateKind.Stopping or
+                        ServiceUpdateKind.Stopped => PendingStyle,
+                    _ => Style.Plain
+                }
             };
             page.Log.Append(ShortenStartupPath(line), style);
             if (!_showShortcuts && (page == Current ||
+                (diagnosticsChanged && diagnosticPage == Current) ||
                 (Current == _commands && _search is null &&
-                    (previousStatus != page.Status || previousUrlCount != page.Urls.Count))))
+                    (previousStatus != page.Status || previousUrlCount != page.Urls.Count || diagnosticsChanged))))
             {
                 Interlocked.Increment(ref _revision);
             }
         }
+    }
+
+    internal static DiagnosticSeverity? DetectSeverity(string line)
+    {
+        if (line.TrimStart().StartsWith("Unhandled exception", StringComparison.OrdinalIgnoreCase))
+            return DiagnosticSeverity.Error;
+
+        var match = DiagnosticLine.Match(line);
+        if (!match.Success)
+            return null;
+
+        return match.Groups["level"].Value.StartsWith("warn", StringComparison.OrdinalIgnoreCase)
+            ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error;
     }
 
     private string ShortenStartupPath(string line)
@@ -690,7 +738,6 @@ internal sealed class ServiceDashboard
             var lines = log.VisibleRows(logHeight).ToArray();
             var frameEntries = string.IsNullOrEmpty(_search) && size.ContentWidth >= DashboardLog.MinimumBoxWidth;
             rows.AddRange(lines.Select(entry => frameEntries ? RenderLogEntry(entry, size) : Line(size.Margin + entry.Text, entry.Style)));
-            AddBlankRows(rows, logHeight - lines.Length);
 
             if (showPanel)
             {
@@ -704,6 +751,8 @@ internal sealed class ServiceDashboard
                 foreach (var page in _pages.Take(serviceRows))
                     rows.Add(RenderServiceRow(page, size.ContentWidth, size.Margin));
             }
+
+            AddBlankRows(rows, logHeight - lines.Length);
 
             if (ShowBuildConfirmation(size))
                 rows.Add(RenderBuildConfirmation(size));
@@ -776,21 +825,34 @@ internal sealed class ServiceDashboard
     }
     private IRenderable RenderServiceRow(Page page, int width, string margin = "")
     {
-        var status = $"{StatusIndicator(page.Status)} {StatusLabel(page.Status)}";
-        return new Paragraph { Overflow = Overflow.Crop }
+        var wide = width >= FullServiceColumnWidth;
+        var status = StatusLabel(page.Status);
+        var row = new Paragraph { Overflow = Overflow.Crop }
             .Append(margin)
             .Append(ServiceNameColumn(page, width), ServiceNameStyle)
             .Append("  ")
-            .Append(width >= 60 ? status.PadRight(11) : status, StatusStyle(page.Status))
-            .Append("  ")
-            .Append(ServiceAddress(page), page.HasLiveUrls ? UrlStyle : MutedStyle);
+            .Append(wide ? status.PadRight(ServiceStatusWidth) : status, StatusStyle(page.Status));
+
+        if (wide || page.Warnings > 0 || page.Errors > 0)
+        {
+            var warnings = IssueCount(page.Warnings, wide ? " warn" : "W");
+            var errors = IssueCount(page.Errors, wide ? " err" : "E");
+            var gap = warnings.Length > 0 && errors.Length > 0 ? " " : "";
+            row.Append("  ").Append(warnings, PendingStyle).Append(gap).Append(errors, FailureStyle);
+            if (wide)
+                row.Append(new string(' ', ServiceDiagnosticsWidth - warnings.Length - gap.Length - errors.Length));
+        }
+        return row.Append("  ").Append(ServiceAddress(page), page.HasLiveUrls ? UrlStyle : MutedStyle);
     }
+
+    private static string IssueCount(int count, string suffix) =>
+        count == 0 ? "" : (count > 99 ? "99+" : count.ToString()) + suffix;
 
     private static string ServiceNameColumn(Page page, int availableWidth)
     {
-        var width = availableWidth >= 60 ? 16 : Math.Max(4, (availableWidth - 20) / 2);
+        var width = availableWidth >= FullServiceColumnWidth ? ServiceNameWidth : Math.Max(4, (availableWidth - 20) / 2);
         var name = Segment.Truncate(new Segment(page.Title), width) ?? new Segment("");
-        var padding = availableWidth >= 60 ? width - name.CellCount() : 0;
+        var padding = availableWidth >= FullServiceColumnWidth ? width - name.CellCount() : 0;
         return name.Text + new string(' ', Math.Max(0, padding));
     }
 
@@ -805,27 +867,34 @@ internal sealed class ServiceDashboard
 
     private IEnumerable<IRenderable> RenderServices(ScreenSize size, int serviceRows)
     {
-        var extraRows = ExtraAddressRows(size, serviceRows);
-        var width = PanelWidth(size) - DashboardLog.BoxPaddingWidth;
+        var (details, addresses) = ExtraServiceRows(size, serviceRows);
+        var width = ServicePanelContentWidth(size);
+        if (ShowServiceColumns(size))
+        {
+            yield return Line("Service".PadRight(ServiceNameWidth + 2)
+                + "Status".PadRight(ServiceStatusWidth + 2)
+                + "Diagnostics".PadRight(ServiceDiagnosticsWidth + 2) + "Address", MutedStyle);
+        }
         foreach (var page in _pages.Take(serviceRows))
         {
             yield return RenderServiceRow(page, width);
-            
-            if (page.FailureMessage is not null)
+            if (details > 0 && page.DiagnosticDetail is { } detail)
             {
-                var message = Segment.Truncate(
-                    new Segment(page.FailureMessage),
-                    Math.Max(1, width - 2));
-                yield return Line("! " + (message?.Text ?? ""), FailureStyle);
+                var viteTag = detail.IndexOf("[vite]", StringComparison.OrdinalIgnoreCase);
+                if (viteTag > 0 && char.IsAsciiDigit(detail[0]))
+                    detail = detail[viteTag..];
+                yield return Line("  " + detail, page.FailureMessage is not null || page.LastError is not null
+                    ? FailureStyle : PendingStyle);
+                details--;
             }
             if (!page.HasLiveUrls)
                 continue;
 
-            var indent = width >= 60 ? new string(' ', 29) : "  ";
-            foreach (var address in page.Urls.Skip(1).Take(extraRows))
+            var indent = width >= FullServiceColumnWidth ? new string(' ', ServiceAddressColumn) : "  ";
+            foreach (var address in page.Urls.Skip(1).Take(addresses))
             {
                 yield return Line(indent + address, UrlStyle);
-                extraRows--;
+                addresses--;
             }
         }
     }
@@ -837,7 +906,7 @@ internal sealed class ServiceDashboard
             Border = BoxBorder.Ascii,
             BorderStyle = FrameStyle,
             Header = new PanelHeader($"[bold #6fe0d0] {Markup.Escape(title)} [/]"),
-            Width = PanelWidth(size),
+            Width = size.ContentWidth,
             Padding = new Padding(1, 0)
         };
         return new Padder(panel, new Padding(size.Inset, 0));
@@ -948,7 +1017,7 @@ internal sealed class ServiceDashboard
         if (Current != _commands)
             return BodyHeight(size) >= 6 ? 1 : 0;
 
-        var reserve = CanFrameServices(size) ? 6 : 2;
+        var reserve = CanFrameServices(size) ? ServicePanelOverhead(size) + 2 : 2;
         return Math.Min(Math.Min(_pages.Length - 1, 5), Math.Max(0, BodyHeight(size) - reserve));
     }
 
@@ -957,20 +1026,30 @@ internal sealed class ServiceDashboard
 
     private bool CanFrameServices(ScreenSize size) => BodyHeight(size) >= 8 && size.Width >= 44;
 
-    private int ExtraAddressRows(ScreenSize size, int serviceRows)
-    {
-        var available = Math.Max(0, BodyHeight(size) - serviceRows - 6);
-        if (available == 0)
-            return 0;
+    private static int ServicePanelContentWidth(ScreenSize size) => size.ContentWidth - DashboardLog.BoxPaddingWidth;
 
+    private bool ShowServiceColumns(ScreenSize size) =>
+        BodyHeight(size) >= 9 && ServicePanelContentWidth(size) >= FullServiceColumnWidth;
+
+    private int ServicePanelOverhead(ScreenSize size) => ShowServiceColumns(size) ? 5 : 4;
+
+    private (int Details, int Addresses) ExtraServiceRows(ScreenSize size, int serviceRows)
+    {
+        var available = Math.Max(0, BodyHeight(size) - serviceRows - ServicePanelOverhead(size) - 2);
+        if (available == 0)
+            return (0, 0);
+
+        var details = Math.Min(available, _pages.Take(serviceRows).Count(page => page.DiagnosticDetail is not null));
         var addresses = _pages.Take(serviceRows).Where(page => page.HasLiveUrls).Sum(page => page.Urls.Count - 1);
-        return Math.Min(available, addresses);
+        return (details, Math.Min(available - details, addresses));
     }
 
     private int GetLogHeight(ScreenSize size)
     {
         var serviceRows = ServiceRows(size);
-        var panelRows = ShowServicePanel(size, serviceRows) ? 4 + ExtraAddressRows(size, serviceRows) : 0;
+        var showPanel = ShowServicePanel(size, serviceRows);
+        var (details, addresses) = showPanel ? ExtraServiceRows(size, serviceRows) : (0, 0);
+        var panelRows = showPanel ? ServicePanelOverhead(size) + details + addresses : 0;
         return Math.Max(0, BodyHeight(size) - serviceRows - panelRows);
     }
 
@@ -991,8 +1070,9 @@ internal sealed class ServiceDashboard
     {
         "backend" or "dotnet" => ".NET",
         "angular" => "Angular",
-        "frontend" when string.Equals(service.Command, "npm", StringComparison.OrdinalIgnoreCase)
-            && File.Exists(Path.Combine(configDirectory, service.WorkingDirectory!, "angular.json")) => "Angular",
+        "expo" => "Expo",
+        "frontend" when string.Equals(service.Command, "npm", StringComparison.OrdinalIgnoreCase) =>
+            FrontendProject.GetTitle(Path.Combine(configDirectory, service.WorkingDirectory!)),
         "frontend" or "react" => "React",
         _ => Clean(name)
     };
@@ -1008,14 +1088,6 @@ internal sealed class ServiceDashboard
         _ => "Starting"
     };
 
-    private static string StatusIndicator(ServiceUpdateKind kind) => kind switch
-    {
-        ServiceUpdateKind.Ready or ServiceUpdateKind.Started => "\u25CF",
-        ServiceUpdateKind.Failure => "\u2716",
-        ServiceUpdateKind.Stopped => "\u25CB",
-        ServiceUpdateKind.Starting or ServiceUpdateKind.WaitingForReady or ServiceUpdateKind.Stopping => "\u25CC",
-        _ => "\u25CC"
-    };
     private static Style StatusStyle(ServiceUpdateKind kind) => kind switch
     {
         ServiceUpdateKind.Ready or ServiceUpdateKind.Started => SuccessStyle,
@@ -1043,12 +1115,57 @@ internal sealed class ServiceDashboard
         public bool Watching { get; } = watching;
         public ServiceUpdateKind Status { get; set; }
         public string? FailureMessage { get; set; }
+        public int Warnings { get; set; }
+        public int Errors { get; set; }
+        public string? LastWarning { get; set; }
+        public string? LastError { get; set; }
+        public DiagnosticSeverity? DiagnosticsAwaitingMessage { get; set; }
+        public string? DiagnosticDetail => LastError ?? FailureMessage ?? LastWarning;
         public long? UrlLookupStarted { get; set; }
         public HashSet<string> Urls { get; } = new(StringComparer.Ordinal);
         public bool IsActive => Status is ServiceUpdateKind.Starting or ServiceUpdateKind.Started
             or ServiceUpdateKind.WaitingForReady or ServiceUpdateKind.Ready;
         public bool HasLiveUrls => IsActive && Urls.Count > 0;
         public DashboardLog Log { get; } = new();
+
+        public bool RecordDiagnostic(string line, ServiceUpdateKind kind, DiagnosticSeverity? severity)
+        {
+            var continuing = DiagnosticsAwaitingMessage;
+            DiagnosticsAwaitingMessage = null;
+            if (severity is { } level)
+            {
+                if (level == DiagnosticSeverity.Error)
+                    Errors++;
+                else
+                    Warnings++;
+
+                SetDiagnosticMessage(level, line.TrimStart());
+                if (kind == ServiceUpdateKind.Output && HostDiagnosticHeader.IsMatch(line))
+                    DiagnosticsAwaitingMessage = level;
+                return true;
+            }
+
+            if (continuing is not { } previous || kind != ServiceUpdateKind.Output
+                || line.Length == 0 || !char.IsWhiteSpace(line[0]))
+                return false;
+
+            SetDiagnosticMessage(previous, line.TrimStart());
+            return true;
+        }
+
+        private void SetDiagnosticMessage(DiagnosticSeverity severity, string message)
+        {
+            if (severity == DiagnosticSeverity.Error)
+                LastError = message;
+            else
+                LastWarning = message;
+        }
+    }
+
+    internal enum DiagnosticSeverity
+    {
+        Warning,
+        Error
     }
 
     private readonly record struct ScreenSize(int Width, int Height)
