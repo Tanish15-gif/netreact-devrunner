@@ -54,6 +54,10 @@ public sealed class ServiceProcessGroup : IDisposable
             if (OperatingSystem.IsWindows())
             {
                 var start = new ProcessStartInfo(args[0]) { UseShellExecute = false };
+                if (string.Equals(args[0], "dotnet", StringComparison.OrdinalIgnoreCase))
+                {
+                    start.Environment.Remove("MSBuildSDKsPath");
+                }
                 foreach (var argument in args.Skip(1)) start.ArgumentList.Add(argument);
                 using var child = Process.Start(start)!;
                 child.WaitForExit();
