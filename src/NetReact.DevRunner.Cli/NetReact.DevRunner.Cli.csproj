@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -8,8 +8,8 @@
     <PackAsTool>true</PackAsTool>
     <PackageId>NetReact.DevRunner</PackageId>
     <ToolCommandName>netreact</ToolCommandName>
-    <Version>0.7.2</Version>
-    <PackageReleaseNotes>Detect Expo projects and their Metro URLs. Improve the interactive terminal layout and show service failure details.</PackageReleaseNotes>
+    <Version>0.7.3</Version>
+    <PackageReleaseNotes>Show per-service warning and error counts and the latest diagnostic. Improve the Services layout in narrow terminals and label Expo projects correctly.</PackageReleaseNotes>
     <Authors>Tanish Gupta; Lakshmana Pandian P</Authors>
     <Description>Run ASP.NET Core, React, and Angular development services from one terminal.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
