@@ -5,12 +5,12 @@
 [![.NET 10 and 11](https://img.shields.io/badge/.NET-10%20%7C%2011-512BD4?style=flat-square)](https://dotnet.microsoft.com/download)
 [![React](https://img.shields.io/badge/frontend-React-087EA4?style=flat-square)](https://react.dev/)
 [![Angular](https://img.shields.io/badge/frontend-Angular-DD0031?style=flat-square)](https://angular.dev/)
-[![NuGet 0.7.0](https://img.shields.io/badge/NuGet-0.7.0-004880?style=flat-square)](https://www.nuget.org/packages/NetReact.DevRunner/0.7.0)
+[![NuGet](https://img.shields.io/nuget/v/NetReact.DevRunner?style=flat-square)](https://www.nuget.org/packages/NetReact.DevRunner)
 [![License: MIT](https://img.shields.io/badge/license-MIT-237A57?style=flat-square)](LICENSE)
 
 Run an ASP.NET Core API and a React, Angular, or Expo frontend from one terminal. Switch between their logs with the arrow keys, press **Ctrl+U** to see both URLs, or restart either service independently.
 
-**New in 0.7.0.** Build an individual service or every service with a build command from the NetReact tab. NetReact asks before stopping a running service for a build. You can also scroll service logs with the mouse wheel and use the slimmer command prompt.
+**New in 0.7.2.** NetReact detects Expo projects, starts their npm script, and displays Metro URLs alongside ASP.NET Core. The interactive CLI also includes responsive tabs and service failure details.
 
 [Install](#install-netreact) · [Set up your app](#set-up-your-own-app) · [Angular](#angular-projects) · [YAML reference](#configuration-reference) · [Interactive CLI](#interactive-cli) · [Troubleshooting](#troubleshooting)
 
@@ -24,17 +24,17 @@ node --version
 npm --version
 ```
 
-Install [NetReact DevRunner 0.7.0](https://www.nuget.org/packages/NetReact.DevRunner/0.7.0) from any terminal.
+Install the latest stable [NetReact DevRunner package](https://www.nuget.org/packages/NetReact.DevRunner) from any terminal.
 
 ```sh
-dotnet tool install --global NetReact.DevRunner --version 0.7.0
+dotnet tool install --global NetReact.DevRunner
 netreact --version
 ```
 
 If you already have NetReact installed, close active sessions and run:
 
 ```sh
-dotnet tool update --global NetReact.DevRunner --version 0.7.0
+dotnet tool update --global NetReact.DevRunner
 ```
 
 The global tool exposes `netreact` across your projects. To build from the source checkout, see [Contributing](CONTRIBUTING.md).
@@ -122,7 +122,7 @@ netreact doctor
 netreact start
 ```
 
-Open the frontend service tab for Metro bundler logs, and check the **Services** box for the detected URL. Use `args: [start, --, --port, "8082"]` to pass a custom port to Expo, or type `restart frontend` in the **NetReact** tab to restart Expo while the API keeps running.
+Open the frontend service tab for Metro bundler logs, and check the **Services** box for the detected URL. The source checkout labels this tab **Expo**. Use `args: [start, --, --port, "8082"]` to pass a custom port to Expo, or type `restart frontend` in the **NetReact** tab to restart Expo while the API keeps running.
 
 ## Configuration reference
 
@@ -165,18 +165,11 @@ services:
 Match the capitalization on disk so the same file works across platforms. When using `netreact start --config ./config/dev.yaml`, the CLI still resolves service paths from `config/`. Review configurations before running them because each command runs with your account's permissions.
 
 ## Interactive CLI
-### Dashboard appearance and service diagnostics
+### Service status and diagnostics
 
-The interactive dashboard uses a branded **NetReact DEV RUNNER** header with service tabs that adapt to the available terminal width. Each service row shows a visual status indicator so you can quickly identify its state:
+The interactive CLI uses color and text to show each service's state. If a service fails, its failure message appears beneath its row when space allows.
 
-| Indicator | State |
-| --- | --- |
-| ● | Ready / Started |
-| ✖ | Failed |
-| ○ | Stopped |
-| ◌ | Starting, waiting, or stopping |
-
-Live output is color-coded to distinguish successful readiness messages, errors, failures, notices, and service lifecycle updates. When a service fails, its failure message is also shown beneath that service's row. The previous failure message is cleared when the service starts again.
+The source checkout also shows warning and error counts in **Services**. It counts recognized diagnostics from service output and in-session builds. A wider terminal shows labels such as **1 warn** and **2 err**, and a compact terminal uses **1W** and **2E**. When space allows, the row beneath each service shows the latest error, a failure message, or the latest warning in that order. Starting a service again clears its counts. Open the service tab or **Session activity** for the full log.
 
 The dashboard retains the existing keyboard and mouse navigation, log scrolling and search, service controls, URL detection, build confirmation, and plain-console mode. See the shortcut table below for the available controls.
 

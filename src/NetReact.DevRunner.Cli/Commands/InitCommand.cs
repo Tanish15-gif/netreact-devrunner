@@ -196,7 +196,7 @@ public sealed class InitCommand : Command
                         {
                             frontends.Add(new Frontend(item.Directory, "start", "start"));
                         }
-                        else if (HasDependency(json.RootElement, "expo")
+                        else if (FrontendProject.IsExpo(json.RootElement)
                             && HasScript(scripts, "start"))
                         {
                             frontends.Add(new Frontend(item.Directory, "start", "start"));
@@ -236,17 +236,6 @@ public sealed class InitCommand : Command
 
         return (backends, frontends);
     }
-
-    private static bool HasDependency(JsonElement root, string name) =>
-        HasPackage(root, "dependencies", name)
-        || HasPackage(root, "devDependencies", name);
-
-    private static bool HasPackage(JsonElement root, string section, string name) =>
-        root.TryGetProperty(section, out var packages)
-        && packages.ValueKind == JsonValueKind.Object
-        && packages.TryGetProperty(name, out var version)
-        && version.ValueKind == JsonValueKind.String
-        && !string.IsNullOrWhiteSpace(version.GetString());
 
     private static bool HasScript(JsonElement scripts, string name) =>
         scripts.TryGetProperty(name, out var script)

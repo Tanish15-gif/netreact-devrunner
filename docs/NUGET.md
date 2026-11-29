@@ -2,9 +2,9 @@
 
 [![.NET 10 and 11](https://img.shields.io/badge/.NET-10%20%7C%2011-512BD4?style=flat-square)](https://dotnet.microsoft.com/download) [![React](https://img.shields.io/badge/frontend-React-087EA4?style=flat-square)](https://react.dev/) [![Angular](https://img.shields.io/badge/frontend-Angular-DD0031?style=flat-square)](https://angular.dev/) [![MIT license](https://img.shields.io/badge/license-MIT-237A57?style=flat-square)](https://opensource.org/license/mit)
 
-Start your ASP.NET Core API and React or Angular dev server with one command. Each service has a scrollable log tab. Press **Ctrl+U** to see their listening addresses, or restart one service while the other keeps running.
+Start your ASP.NET Core API and React, Angular, or Expo dev server with one command. Each service has a scrollable log tab. Press **Ctrl+U** to see their listening addresses, or restart one service while the other keeps running.
 
-New in 0.7.1. When netreact init finds multiple ASP.NET Core projects in an interactive terminal, it lets you pick one and saves the exact .csproj in devrunner.yaml.
+**New in 0.7.2.** NetReact detects Expo projects, starts their npm script, and displays Metro URLs alongside ASP.NET Core. The interactive CLI also includes responsive tabs and service failure details.
 
 [Install](#install) · [Set up your app](#set-up-your-own-app) · [Angular](#angular-projects) · [YAML reference](#configuration-reference) · [CLI walkthrough](#cli-walkthrough) · [Troubleshooting](#troubleshooting)
 
@@ -13,11 +13,11 @@ New in 0.7.1. When netreact init finds multiple ASP.NET Core projects in an inte
 Install the .NET 10 or 11 SDK and the Node.js version your frontend requires. NetReact is a .NET tool. Install it once from your terminal:
 
 ```sh
-dotnet tool install --global NetReact.DevRunner --version 0.7.1
+dotnet tool install --global NetReact.DevRunner
 netreact --version
 ```
 
-Already installed? Close any active NetReact sessions and run `dotnet tool update --global NetReact.DevRunner --version 0.7.1`.
+Already installed? Close any active NetReact sessions and run `dotnet tool update --global NetReact.DevRunner`.
 
 ## Set up your own app
 
@@ -74,6 +74,10 @@ frontend:
 ```
 
 If your Angular workspace is in another folder, replace `./frontend` in both `workingDirectory` and the install command. Then run `npm install --prefix ./frontend`, `netreact doctor`, and `netreact start`. Open the **Angular** tab for frontend logs. The **Services** box shows the detected URL, which is usually `http://localhost:4200/`. Type `restart frontend` in the **NetReact** tab to restart Angular while the API keeps running.
+
+### Expo projects
+
+Run `netreact init` from a workspace with an Expo frontend. When its `package.json` declares `expo` and a `start` script, NetReact configures the frontend to run `npm start`. Install the frontend dependencies, then run `netreact start` and look for the Metro URL in **Services**.
 
 ## Configuration reference
 
@@ -147,6 +151,8 @@ Press **Ctrl+D** here to stop only the frontend. Press it again to start it whil
 ### NetReact tab — manage the session
 
 The **Services** box sits below **Session activity** and shows live service states and listening URLs. Press **Ctrl+U** from a service tab to return to **NetReact**. A service shows **Fetching URL…** for the first eight seconds of a launch while NetReact looks for a listening address. URLs that appear later show up automatically.
+
+Development builds from the source checkout show counts of recognized warning and error lines for each service. When space allows, **Services** also shows the latest relevant message. Counts reset when a service starts again.
 
 Type `clear` or `cls` to clear the session activity while services keep running. Use `restart backend` to restart one service, `restart all` to restart every service, or `help` for all session commands. On a service tab, the footer shows **Ctrl+D** to stop or start that service.
 
