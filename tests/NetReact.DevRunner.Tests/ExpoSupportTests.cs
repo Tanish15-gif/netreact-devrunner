@@ -99,7 +99,7 @@ public sealed class ExpoDetectionTests
     private static (
         List<InitCommand.BackendProject> Backends,
         List<InitCommand.Frontend> Frontends
-    ) DetectFrontend(string packageJson)
+    ) DetectFrontend(string packageJson, string? expectedTitle = null)
     {
         var root = Path.Combine(
             Path.GetTempPath(),
@@ -114,12 +114,25 @@ public sealed class ExpoDetectionTests
                 Path.Combine(root, "package.json"),
                 packageJson);
 
+            if (expectedTitle is not null)
+                Assert.Equal(expectedTitle, FrontendProject.GetTitle(root));
+
             return InitCommand.DetectFolders(root);
         }
         finally
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("{\"dependencies\":{\"expo\":\"~54.0.0\"}}", "Expo")]
+    [InlineData("{\"devDependencies\":{\"expo\":\"~54.0.0\"}}", "Expo")]
+    [InlineData("{\"dependencies\":{\"react\":\"19.1.0\"}}", "React")]
+    [InlineData("{malformed}", "React")]
+    public void FrontendProject_GetsTitleFromManifest(string manifest, string expectedTitle)
+    {
+        DetectFrontend(manifest, expectedTitle);
     }
 }
 
@@ -165,5 +178,28 @@ public sealed class ExpoUrlDetectionTests
     public void DetectListeningUrls_EmptyMessage_ReturnsNoUrls()
     {
         Assert.Empty(ServiceDashboard.DetectListeningUrls(""));
+    }
+}
+
+public sealed class ServiceDiagnosticTests
+{
+    [Theory]
+    [InlineData("warn: Microsoft.AspNetCore.Hosting[0]", "Warning")]
+    [InlineData("Program.cs(10,1): warning CS0219: Assigned but never used", "Warning")]
+    [InlineData("▲ [WARNING] Deprecated option", "Warning")]
+    [InlineData("npm warn deprecated example", "Warning")]
+    [InlineData("fail: Microsoft.AspNetCore.Server.Kestrel[13]", "Error")]
+    [InlineData("Program.cs(10,1): error CS1002: ; expected", "Error")]
+    [InlineData("10:31:22 PM [vite] (client) Pre-transform error: Unexpected token", "Error")]
+    [InlineData("✘ [ERROR] Type checking failed", "Error")]
+    [InlineData("npm ERR! code ERESOLVE", "Error")]
+    [InlineData("Unhandled exception. System.InvalidOperationException", "Error")]
+    [InlineData("   0 Warning(s)", null)]
+    [InlineData("   0 Error(s)", null)]
+    [InlineData("dotnet watch Hot reload enabled.", null)]
+    [InlineData("info: Listening for error reports", null)]
+    public void DetectSeverity_OnlyCountsDiagnosticLines(string line, string? expected)
+    {
+        Assert.Equal(expected, ServiceDashboard.DetectSeverity(line)?.ToString());
     }
 }

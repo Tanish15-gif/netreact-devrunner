@@ -247,7 +247,8 @@ public static class ServiceRunner
                 try
                 {
                     process = StartService(name, config, configDirectory, false,
-                        update => report(new(null, update.Kind, $"[{name}] {update.Message}")), host);
+                        update => report(new(null, update.Kind, $"[{name}] {update.Message}") { BuildService = name }),
+                        host);
                     ReleaseProcess(process);
                     var code = await process.ExitCode.WaitAsync(cancellationToken);
                     await process.Process.WaitForExitAsync(cancellationToken);
@@ -271,7 +272,7 @@ public static class ServiceRunner
                             });
                     }
                 }
-                report(result);
+                report(result with { BuildService = name });
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
