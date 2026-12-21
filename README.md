@@ -1,49 +1,44 @@
 <h1 align="center">
-  <img src="docs/netreact-devrunner.png" alt="NetReact DevRunner" width="800">
+  <a href="https://lakshpandya27.github.io/net-react-promo-web/">
+    <img src="docs/netreact-devrunner.png" alt="NetReact DevRunner" width="800">
+  </a>
 </h1>
 
+<p align="center"><strong>Your full stack. One terminal.</strong></p>
+
+<p align="center">
+  <a href="https://lakshpandya27.github.io/net-react-promo-web/">Website</a> ·
+  <a href="https://lakshpandya27.github.io/net-react-promo-web/playground/"><strong>Try the Playground</strong></a> ·
+  <a href="https://lakshpandya27.github.io/net-react-promo-web/docs/">Documentation</a> ·
+  <a href="https://lakshpandya27.github.io/net-react-promo-web/docs/release/">Version history</a> ·
+  <a href="https://www.nuget.org/packages/NetReact.DevRunner">NuGet</a>
+</p>
+
+[![NuGet version](https://img.shields.io/nuget/v/NetReact.DevRunner?style=flat-square)](https://www.nuget.org/packages/NetReact.DevRunner)
+[![NuGet downloads](https://img.shields.io/nuget/dt/NetReact.DevRunner?style=flat-square)](https://www.nuget.org/packages/NetReact.DevRunner)
 [![.NET 10 and 11](https://img.shields.io/badge/.NET-10%20%7C%2011-512BD4?style=flat-square)](https://dotnet.microsoft.com/download)
-[![React](https://img.shields.io/badge/frontend-React-087EA4?style=flat-square)](https://react.dev/)
-[![Angular](https://img.shields.io/badge/frontend-Angular-DD0031?style=flat-square)](https://angular.dev/)
-[![NuGet](https://img.shields.io/nuget/v/NetReact.DevRunner?style=flat-square)](https://www.nuget.org/packages/NetReact.DevRunner)
 [![License: MIT](https://img.shields.io/badge/license-MIT-237A57?style=flat-square)](LICENSE)
 
-Run an ASP.NET Core API and a React, Angular, or Expo frontend from one terminal. Switch between their logs with the arrow keys, press **Ctrl+U** to see both URLs, or restart either service independently.
+NetReact is an open-source .NET CLI that runs your **ASP.NET Core API** alongside **React, Angular, or React Native with Expo**. Start both with `netreact start`, switch between logs, and restart one service while the other keeps running.
 
-**New in 0.7.3.** The **Services** panel shows warning and error counts for each service and its latest diagnostic when space allows. The panel adapts to narrow terminals, and Expo projects have a dedicated **Expo** log tab.
+**Try it in your browser.** Open the [Playground](https://lakshpandya27.github.io/net-react-promo-web/playground/), choose a frontend, and run `netreact init`. Pick an API, then run `netreact start`. The Playground simulates a session without installing anything or accessing your files.
 
-[Install](#install-netreact) · [Set up your app](#set-up-your-own-app) · [Angular](#angular-projects) · [YAML reference](#configuration-reference) · [Interactive CLI](#interactive-cli) · [Troubleshooting](#troubleshooting)
+[Install](#install-netreact) · [Quick start](#set-up-your-own-app) · [Framework guides](#framework-guides) · [Configuration](#configuration-reference) · [Interactive CLI](#interactive-cli) · [Troubleshooting](#troubleshooting)
 
 ## Install NetReact
 
-Install the **.NET 10 or 11 SDK** to run the tool. Building both targets from source requires the .NET 11 SDK. Install npm and the Node.js version required by your frontend. Your backend also needs its own compatible SDK and runtime.
-
-```sh
-dotnet --list-sdks
-node --version
-npm --version
-```
-
-Install the latest stable [NetReact DevRunner package](https://www.nuget.org/packages/NetReact.DevRunner) from any terminal.
+You need the [.NET 10 or 11 SDK](https://dotnet.microsoft.com/download) for NetReact, a compatible SDK and runtime for your API, and Node.js and npm for your frontend.
 
 ```sh
 dotnet tool install --global NetReact.DevRunner
 netreact --version
 ```
 
-If you already have NetReact installed, close active sessions and run:
-
-```sh
-dotnet tool update --global NetReact.DevRunner
-```
-
-The global tool exposes `netreact` across your projects. To build from the source checkout, see [Contributing](CONTRIBUTING.md).
+Already installed? Close active NetReact sessions and run `dotnet tool update --global NetReact.DevRunner`.
 
 ## Set up your own app
 
-### 1. Open your application root
-
-Open the folder containing your backend and frontend in VS Code, then open its terminal. For example, the following app has an API in `Backend` and an npm project in `frontend`:
+Open a terminal in the folder that contains both projects. This example uses an existing API and a Vite frontend.
 
 ```text
 Portfolio/
@@ -53,78 +48,59 @@ Portfolio/
     package.json
 ```
 
-### 2. Generate and check the configuration
+### 1. Find your projects
 
 ```sh
 netreact init
 ```
 
-NetReact looks up to three folder levels deep for an ASP.NET Core web project and npm frontend projects. It detects a `dev` script, Angular workspaces with `angular.json` and a `start` script, and Expo projects with the `expo` dependency and a `start` script. If several frontends match, run `init` in an interactive terminal and pick one. If it prints **check this path**, set that service's `workingDirectory` yourself. If a configuration already exists, open it directly.
+NetReact searches the current folder and up to three levels below it. It looks for web projects using `Microsoft.NET.Sdk.Web` and frontends with a supported npm script.
 
-For this layout, the backend runs in `./Backend` and the frontend runs in `./frontend`. See the annotated [configuration reference](#configuration-reference) or copy the [YAML template](devrunner.example.yaml) into your application as `devrunner.yaml`.
+- If NetReact finds **one API and one frontend**, it selects both automatically.
+- If it finds **multiple APIs or frontends**, choose one of each in an interactive terminal. NetReact saves the selected `.csproj` and frontend command in `devrunner.yaml`.
+- **Missing project?** If you see `check this path`, edit the service's `workingDirectory` and check its arguments before starting.
 
-### 3. Install frontend dependencies and check both services
+If `devrunner.yaml` already exists, review it and skip `init`. NetReact leaves your file intact. [Learn more about project detection](https://lakshpandya27.github.io/net-react-promo-web/docs/detection/).
 
-From your app root, use the frontend path you chose in step 2:
+### 2. Check the setup and start both services
+
+Run these commands from `Portfolio/`. Replace `./frontend` with your frontend folder. Skip the first line if its dependencies are already installed.
 
 ```sh
 npm install --prefix ./frontend
 netreact doctor
-```
-
-Look for `Service checks passed.` The doctor checks the configuration, service directories, executable availability, .NET SDK selection, and configured npm script.
-
-### 4. Start your session
-
-```sh
 netreact start
 ```
 
-This runs `dotnet run` for the sample backend and the configured npm script for its frontend, such as `npm run dev` or `npm start`. To use .NET Hot Reload, start with `netreact start --watch`. To work on the backend alone, use `netreact start backend --watch`. A supported C# edit applies when you save.
+Look for `Service checks passed.` before starting. The doctor checks your configuration, service folders, executables, .NET SDK selection, and npm scripts.
+
+### 3. Try a restart
+
+Press **Ctrl+U** to open the **NetReact** tab and see both service URLs. Type `restart frontend` and press Enter. The frontend restarts while your API stays up. Press **Ctrl+C** to end the session.
+
+On your next visit, just run `netreact start`. For .NET Hot Reload, use `netreact start --watch` or run only the API with `netreact start backend --watch`.
+
+[Explore the workflow diagram](https://lakshpandya27.github.io/net-react-promo-web/docs/internals/#architecture) · [CLI reference](https://lakshpandya27.github.io/net-react-promo-web/docs/cli/)
+
+## Framework guides
+
+| Frontend | What NetReact detects | Command | YAML arguments |
+| --- | --- | --- | --- |
+| [React with Vite](https://lakshpandya27.github.io/net-react-promo-web/docs/react/) | A `dev` script in `package.json` | `npm run dev` | `[run, dev]` |
+| [Angular](https://lakshpandya27.github.io/net-react-promo-web/docs/angular/) | `angular.json` and a `start` script | `npm start` | `[start]` |
+| [React Native with Expo](https://lakshpandya27.github.io/net-react-promo-web/docs/expo/) | `expo` in dependencies or devDependencies and a `start` script | `npm start` | `[start]` |
 
 ### Angular projects
 
-Run `netreact init` from your application root. NetReact detects Angular when a workspace contains `angular.json` and its `package.json` defines a `start` script. For a standard Angular CLI workspace where that script runs `ng serve`, the frontend entry under `services` looks like this:
-
-```yaml
-frontend:
-  workingDirectory: ./frontend
-  command: npm
-  args: [start]
-```
-
-If your Angular workspace is in another folder, replace `./frontend` in both `workingDirectory` and the install command. Then install dependencies and start both services:
-
-```sh
-npm install --prefix ./frontend
-netreact doctor
-netreact start
-```
-
-Open the **Angular** tab for frontend logs. The **Services** box shows the detected URL, which is usually `http://localhost:4200/`. Use `args: [start, --, --port, "4300"]` to pass a custom port to Angular. Type `restart frontend` in the **NetReact** tab to restart Angular while the API keeps running.
+Open the **Angular** tab for build output. Check **Services** for the URL, usually `http://localhost:4200/`. To use a different port with Angular CLI, set `args: [start, --, --port, "4300"]` under `frontend`.
 
 ### Expo projects
 
-Run `netreact init` from your application root. NetReact detects Expo when a project's `package.json` includes the `expo` dependency and defines a `start` script. For a standard Expo project, the frontend entry under `services` looks like this:
-
-```yaml
-frontend:
-  workingDirectory: ./frontend
-  command: npm
-  args: [start]
-```
-
-If your Expo project is in another folder, replace `./frontend` in both `workingDirectory` and the install command. Then install dependencies and start both services:
-
-```sh
-npm install --prefix ./frontend
-netreact doctor
-netreact start
-```
-
-Open the **Expo** tab for Metro bundler logs and check the **Services** panel for the detected URL. Use `args: [start, --, --port, "8082"]` to pass a custom port to Expo, or type `restart frontend` in the **NetReact** tab to restart Expo while the API keeps running.
+Open the **Expo** tab for Metro logs and check **Services** for the detected URL. To change the Metro port, set `args: [start, --, --port, "8082"]` under `frontend`.
 
 ## Configuration reference
+
+Start with the file generated by `netreact init` or copy the [example configuration](devrunner.example.yaml) to `devrunner.yaml` in your app root.
 
 Each key under `services` is a name you choose. For example, `backend` is the name used in `netreact start backend --watch` and in the interactive command `restart backend`.
 
@@ -135,7 +111,7 @@ services:
   backend:
     workingDirectory: ./Backend       # Folder containing the web .csproj
     command: dotnet
-    args: [run]
+    args: [run, --project, "Portfolio.Api.csproj"]
     # If your API serves this endpoint, uncomment it to enable a readiness check.
     # readyUrl: http://localhost:5083/health
 
@@ -165,25 +141,26 @@ services:
 Match the capitalization on disk so the same file works across platforms. When using `netreact start --config ./config/dev.yaml`, the CLI still resolves service paths from `config/`. Review configurations before running them because each command runs with your account's permissions.
 
 ## Interactive CLI
+
 ### Service status and diagnostics
 
 The interactive CLI uses color and text to show each service's state. If a service fails, its failure message appears beneath its row when space allows.
 
 The **Services** panel also shows warning and error counts. It counts recognized diagnostics from service output and in-session builds. A wider terminal shows labels such as **1 warn** and **2 err**, and a compact terminal uses **1W** and **2E**. When space allows, the row beneath each service shows the latest error, a failure message, or the latest warning in that order. Starting a service again clears its counts. Open the service tab or **Session activity** for the full log.
 
-The dashboard retains the existing keyboard and mouse navigation, log scrolling and search, service controls, URL detection, build confirmation, and plain-console mode. See the shortcut table below for the available controls.
+[Keyboard shortcuts](https://lakshpandya27.github.io/net-react-promo-web/docs/shortcuts/) · [Running services](https://lakshpandya27.github.io/net-react-promo-web/docs/launch/)
 
 ### .NET tab — read the backend log
 
 Use **Left/Right** to select **.NET**. Look for `Now listening on` to find the API address. In this Portfolio session it is `http://localhost:5083`. Your app's launch settings determine its address.
 
-[![.NET tab showing ASP.NET Core startup and a listening address on localhost port 5083](docs/screenshots/dotnet-tab.png)](https://github.com/user-attachments/assets/65d2fd9d-40b3-4dff-8ef7-83b8583e9697)
+![.NET tab showing ASP.NET Core startup and a listening address on localhost port 5083](docs/screenshots/dotnet-tab.png)
 
 ### React tab — open the frontend
 
 Switch to **React** and open Vite's **Local** URL in your browser. This session uses `http://localhost:5173/`. The tab also shows frontend build errors and reload messages while you work.
 
-[![React tab showing the npm dev script and Vite's local URL on port 5173](docs/screenshots/react-tab.png)](https://github.com/user-attachments/assets/86627c95-4111-417b-9a56-15b31b3944f6)
+![React tab showing the npm dev script and Vite's local URL on port 5173](docs/screenshots/react-tab.png)
 
 ### NetReact tab — manage the session
 
@@ -203,7 +180,7 @@ React             Running    http://localhost:5173/
 
 Press **?** to open the shortcuts for the current tab. Use an empty prompt on the NetReact tab. Press **Esc** to close the panel.
 
-[![Shortcuts panel showing tab navigation, log search, scrolling, and service controls](docs/screenshots/shortcuts.png)](https://github.com/user-attachments/assets/01bb691f-778b-4db5-9fa8-c943e51084ad)
+![Shortcuts panel showing tab navigation, log search, scrolling, and service controls](docs/screenshots/shortcuts.png)
 
 | Key | Action |
 | --- | --- |
@@ -234,6 +211,8 @@ Press **?** to open the shortcuts for the current tab. Use an empty prompt on th
 
 ## Troubleshooting
 
+Check your installed versions with `dotnet --list-sdks`, `node --version`, and `npm --version`. See the [troubleshooting guide](https://lakshpandya27.github.io/net-react-promo-web/docs/troubleshooting/) for more examples.
+
 | Symptom | What to check |
 | --- | --- |
 | `devrunner.yaml` cannot be found | Run `netreact --info` to see the expected path. Open the app root or pass `--config` to `start`. |
@@ -243,12 +222,16 @@ Press **?** to open the shortcuts for the current tab. Use an empty prompt on th
 | Services shows No URL detected | Read the service tab for startup errors or a custom address message. NetReact recognizes the usual ASP.NET Core, Angular, and Vite listening messages. |
 | Windows denies access during a tool update | Exit running NetReact sessions with Ctrl+C, wait for the shell prompt, then retry the update. |
 
-## Contributing and license
-
-For a bug report, include your OS, terminal, `netreact --info` output, and a minimal configuration. For build and verification instructions, see [Contributing](CONTRIBUTING.md). Project discussions follow the [code of conduct](CODE_OF_CONDUCT.md). Report security concerns through the [private reporting guide](SECURITY.md).
-
-NetReact DevRunner uses the [MIT license](LICENSE). The package includes [notices for its bundled libraries](THIRD-PARTY-NOTICES.md).
-
 ## Supported Technologies
 
-[![.NET documentation](https://img.shields.io/badge/.NET-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://learn.microsoft.com/en-us/dotnet/) [![React documentation](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/learn) [![Angular documentation](https://img.shields.io/badge/Angular-DD0031?style=for-the-badge&logo=angular&logoColor=white)](https://angular.dev/overview)
+[![.NET documentation](https://img.shields.io/badge/.NET-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://learn.microsoft.com/en-us/dotnet/) [![React documentation](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/learn) [![Angular documentation](https://img.shields.io/badge/Angular-DD0031?style=for-the-badge&logo=angular&logoColor=white)](https://angular.dev/overview) [![Expo documentation](https://img.shields.io/badge/Expo-000020?style=for-the-badge&logo=expo&logoColor=white)](https://docs.expo.dev/)
+
+## Contributing and license
+
+[Follow the contribution walkthrough](https://lakshpandya27.github.io/net-react-promo-web/docs/contribute/) to fork the repository and open your first pull request. Building both targets from source requires the .NET 11 SDK.
+
+When you [report a bug](https://github.com/Tanish15-gif/netreact-devrunner/issues), include your OS, terminal, `netreact --info` output, and a minimal configuration. For build and verification instructions, see [Contributing](CONTRIBUTING.md). Project discussions follow the [code of conduct](CODE_OF_CONDUCT.md). Report security concerns through the [private reporting guide](SECURITY.md).
+
+NetReact DevRunner was created by [Tanish Gupta](https://github.com/Tanish15-gif). [Lakshmana Pandian](https://github.com/lakshpandya27) contributed backend selection, Expo support, terminal improvements, and the website’s 3D visualization.
+
+NetReact DevRunner uses the [MIT license](LICENSE). The package includes [notices for its bundled libraries](THIRD-PARTY-NOTICES.md).

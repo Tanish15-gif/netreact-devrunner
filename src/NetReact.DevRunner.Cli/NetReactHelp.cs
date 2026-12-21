@@ -130,4 +130,3 @@ internal static class NetReactHelp
         Press ? for shortcuts. Type help in the NetReact tab for session commands.
         """;
 }
-
