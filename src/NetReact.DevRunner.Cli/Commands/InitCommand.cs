@@ -4,8 +4,13 @@ using Spectre.Console.Cli;
 
 namespace NetReact.DevRunner.Cli.Commands;
 
-public sealed class InitCommand : Command
+public sealed class InitCommand : Command<InitCommand.Settings>
 {
+    public sealed class Settings : CommandSettings
+    {
+        [CommandOption("--force")]
+        public bool Force { get; init; }
+    }
     private const string ConfigFileName = "devrunner.yaml";
 
     private static string StarterConfig(
@@ -25,9 +30,9 @@ public sealed class InitCommand : Command
             args: [{npmArguments}]
         """;
 
-    public override int Execute(CommandContext context, CancellationToken cancellationToken)
+    public override int Execute(CommandContext context, Settings settings, CancellationToken cancellationToken)
     {
-        if (File.Exists(ConfigFileName))
+        if (File.Exists(ConfigFileName) && !settings.Force)
         {
             Console.Error.WriteLine($"{ConfigFileName} already exists.");
             return 1;
@@ -108,27 +113,50 @@ public sealed class InitCommand : Command
             ? "run"
             : $"run, --project, {JsonSerializer.Serialize(backend.ProjectFile)}";
 
-        FileStream file;
+        var configContent = StarterConfig(
+            backendPath,
+            backendArguments,
+            frontendPath,
+            frontend?.Arguments ?? "run, dev"
+        );
+
+        var configPath = Path.GetFullPath(ConfigFileName);
+        var tempPath = configPath + "." + Guid.NewGuid() + ".tmp";
+
+        bool tempCreated = false;
         try
         {
-            file = File.Open(ConfigFileName, FileMode.CreateNew, FileAccess.Write);
+            using (var stream = File.Open(tempPath, FileMode.CreateNew, FileAccess.Write))
+            {
+                tempCreated = true;
+
+                using var writer = new StreamWriter(stream);
+                writer.WriteLine(configContent);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+
+            File.Move(tempPath, configPath, overwrite: settings.Force);
+            tempCreated = false;
         }
-        catch (IOException) when (File.Exists(ConfigFileName))
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"{ConfigFileName} already exists.");
+            Console.Error.WriteLine($"Could not save configuration: {ex.Message}");
             return 1;
         }
-
-        using (file)
-        using (var writer = new StreamWriter(file))
+        finally
         {
-            writer.WriteLine(StarterConfig(
-                backendPath,
-                backendArguments,
-                frontendPath,
-                frontend?.Arguments ?? "run, dev"));
+            if (tempCreated)
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine($"Could not remove temporary file: {ex.Message}");
+                }
+            }
         }
-
         AnsiConsole.MarkupLine($"[green]Created[/] {ConfigFileName}");
 
         Console.WriteLine(backend is null
