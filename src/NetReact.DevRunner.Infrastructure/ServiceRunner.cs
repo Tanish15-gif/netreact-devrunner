@@ -9,6 +9,7 @@ namespace NetReact.DevRunner.Infrastructure;
 public static class ServiceRunner
 {
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan MetricsSampleInterval = TimeSpan.FromSeconds(1);
     private static readonly Regex PortConflict = new(
         @"\bport\s+(?<port>[0-9]{1,5})\s+is already in use\b|"
         + @"failed to bind to address https?://\S+:(?<port>[0-9]{1,5})\b.*address already in use|"
@@ -29,6 +30,7 @@ public static class ServiceRunner
     )
     {
         var running = new Dictionary<string, RunningService>();
+        bool showMetrics = requests is not null && OperatingSystem.IsWindows();
         using var requestsLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var host = serviceHostAssembly ?? System.Reflection.Assembly.GetEntryAssembly()!.Location;
         var build = Task.CompletedTask;
@@ -46,31 +48,53 @@ public static class ServiceRunner
             }
 
             var pendingRequest = requests?.ReadAsync(requestsLifetime.Token).AsTask();
+            Task? pendingSample = null;
             while (true)
             {
-                var pendingExit = running.Count == 0
-                    ? null
-                    : Task.WhenAny(running.Values.Select(service => service.ExitCode));
-
-                if (pendingRequest is not null && (pendingExit is null
-                    || await Task.WhenAny(pendingExit, pendingRequest).WaitAsync(cancellationToken) == pendingRequest))
+                if (running.Count == 0 && pendingRequest is null)
                 {
-                    var request = await pendingRequest.WaitAsync(cancellationToken);
-                    cancellationToken.ThrowIfCancellationRequested();
+                    return 0;
+                }
+
+                var pending = running.Values
+                    .Select(service => (Task)service.ExitCode)
+                    .ToList();
+
+                if (showMetrics && running.Count > 0)
+                {
+                    pendingSample ??= Task.Delay(MetricsSampleInterval, requestsLifetime.Token);
+                    pending.Add(pendingSample);
+                }
+                else
+                {
+                    pendingSample = null;
+                }
+
+                if (pendingRequest is not null)
+                {
+                    pending.Add(pendingRequest);
+                }
+
+                var completed = await Task.WhenAny(pending).WaitAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (completed == pendingSample)
+                {
+                    SampleMetrics();
+                    pendingSample = null;
+                    continue;
+                }
+
+                if (pendingRequest is not null && completed == pendingRequest)
+                {
+                    var request = await pendingRequest;
                     await ApplyRequestAsync(request);
                     pendingRequest = requests!.ReadAsync(requestsLifetime.Token).AsTask();
                     continue;
                 }
 
-                if (pendingExit is null)
-                {
-                    return 0;
-                }
-
-                var firstExit = await pendingExit.WaitAsync(cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                var exited = running.Values.First(service => service.ExitCode == firstExit);
-                var code = await firstExit;
+                var exited = running.Values.First(service => service.ExitCode == completed);
+                var code = await exited.ExitCode;
                 var outcome = code == 0 ? ServiceUpdateKind.Stopped : ServiceUpdateKind.Failure;
                 if (requests is null)
                 {
@@ -106,6 +130,39 @@ public static class ServiceRunner
             }
         }
 
+        void SampleMetrics()
+        {
+            foreach (var service in running.Values)
+            {
+                report(new(service.Name, ServiceUpdateKind.Metrics, "")
+                {
+                    CpuPercent = SampleCpu(service),
+                    MemoryBytes = service.Group.ReadWorkingSetBytes()
+                });
+            }
+        }
+
+        static double? SampleCpu(RunningService service)
+        {
+            if (!service.Group.TryReadCpuTime(out var currentCpuTime))
+            {
+                service.CpuBaseline = null;
+                return null;
+            }
+
+            long timestamp = Stopwatch.GetTimestamp();
+            var previous = service.CpuBaseline;
+            service.CpuBaseline = (currentCpuTime, timestamp);
+            if (previous is not { } baseline)
+                return null;
+
+            double elapsedSeconds = Stopwatch.GetElapsedTime(baseline.Timestamp, timestamp).TotalSeconds;
+            double cpuSeconds = (currentCpuTime - baseline.CpuTime).TotalSeconds;
+            return elapsedSeconds > 0 && cpuSeconds >= 0
+                ? cpuSeconds / (elapsedSeconds * Environment.ProcessorCount) * 100
+                : null;
+        }
+
         bool Start(string name)
         {
             report(new(name, ServiceUpdateKind.Starting, "Starting..."));
@@ -115,10 +172,8 @@ public static class ServiceRunner
                 running.Add(name, child);
                 ReleaseProcess(child);
                 report(new(name, ServiceUpdateKind.Started, $"Started (PID {child.Process.Id})."));
-                if (child.Group.TryReadCpuTime(out TimeSpan cpuTime))
-                {
-                    report(new(name, ServiceUpdateKind.Notice, $"CPU time at launch: {cpuTime.TotalSeconds:F3} s"));
-                }
+                if (showMetrics && child.Group.TryReadCpuTime(out TimeSpan cpuTime))
+                    child.CpuBaseline = (cpuTime, Stopwatch.GetTimestamp());
                 if (services[name]!.ReadyUrl is string url)
                 {
                     report(new(name, ServiceUpdateKind.WaitingForReady, $"Waiting for {url}"));
@@ -457,6 +512,8 @@ public static class ServiceRunner
     {
         public CancellationTokenSource ProbeLifetime { get; } = new();
         public Task Probe { get; set; } = Task.CompletedTask;
+        public (TimeSpan CpuTime, long Timestamp)? CpuBaseline { get; set; }
+
         public void Dispose()
         {
             Group.Dispose();

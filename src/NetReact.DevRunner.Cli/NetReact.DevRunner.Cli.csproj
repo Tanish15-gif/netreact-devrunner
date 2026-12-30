@@ -8,8 +8,8 @@
     <PackAsTool>true</PackAsTool>
     <PackageId>NetReact.DevRunner</PackageId>
     <ToolCommandName>netreact</ToolCommandName>
-    <Version>0.7.3</Version>
-    <PackageReleaseNotes>Show per-service warning and error counts and the latest diagnostic. Improve the Services layout in narrow terminals and label Expo projects correctly.</PackageReleaseNotes>
+    <Version>0.8.0</Version>
+    <PackageReleaseNotes>Show live CPU and RAM for each service in the Windows dashboard. Select terminal text by dragging. Toggle mouse wheel log scrolling with the mouse command. Regenerate devrunner.yaml with netreact init --force.</PackageReleaseNotes>
     <Authors>Tanish Gupta; Lakshmana Pandian P</Authors>
     <Description>Run ASP.NET Core, React, and Angular development services from one terminal.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

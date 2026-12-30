@@ -11,8 +11,8 @@ internal static class NetReactHelp
     public static string Shortcuts(bool watching) => $"""
         Left / Right   Switch between tabs.
         /              Search this tab's log. Esc returns to live output.
-        Mouse wheel    Scroll the active tab's logs.
-        Alt+drag       Select text in VS Code on Windows and Linux.
+        Drag           Select text with your terminal's mouse selection.
+        mouse          Toggle mouse wheel scrolling from the NetReact tab.
         select         Pause for drag selection. Esc returns to the live display.
         Up / Down      Scroll one line.
         PgUp / PgDn    Scroll one page.
@@ -87,13 +87,13 @@ internal static class NetReactHelp
         """;
 
     private const string Init = """
-        Usage: netreact init
+        Usage: netreact init [--force]
 
-        Creates a starter devrunner.yaml for an ASP.NET Core backend and a React or Angular frontend.
-        Searches up to three folders deep for a web project and a frontend with npm run dev
-        or an Angular workspace with npm start. Prompts when there are multiple frontend projects.
-        Check workingDirectory when a service is missing or several backends match.
-        An existing devrunner.yaml is preserved.
+        Creates a starter devrunner.yaml for ASP.NET Core and a React, Angular, or Expo frontend.
+        Searches up to three folders deep and prompts when multiple projects match.
+        Check workingDirectory when a service is missing.
+        An existing devrunner.yaml is preserved unless you pass --force.
+        --force regenerates the entire configuration and replaces any custom settings.
         """;
 
     private const string Validate = """

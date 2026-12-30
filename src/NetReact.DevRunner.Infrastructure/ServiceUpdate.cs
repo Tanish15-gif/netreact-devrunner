@@ -20,10 +20,13 @@ public enum ServiceUpdateKind
     ErrorOutput,
     Stopping,
     Stopped,
-    Failure
+    Failure,
+    Metrics
 }
 
 public readonly record struct ServiceUpdate(string? Service, ServiceUpdateKind Kind, string Message)
 {
     public string? BuildService { get; init; }
+    public double? CpuPercent { get; init; }
+    public long? MemoryBytes { get; init; }
 }

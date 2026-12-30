@@ -4,7 +4,7 @@
 
 Start your ASP.NET Core API and React, Angular, or Expo dev server with one command. Each service has a scrollable log tab. Press **Ctrl+U** to see their listening addresses, or restart one service while the other keeps running.
 
-**New in 0.7.3.** The **Services** panel shows warning and error counts for each service and its latest diagnostic when space allows. The panel adapts to narrow terminals, and Expo projects have a dedicated **Expo** log tab.
+**New in 0.8.0.** Drag to select text directly in the dashboard. On Windows, the interactive **Services** panel shows live CPU and RAM for each service when the terminal is wide enough. Run `netreact init --force` to regenerate an existing configuration.
 
 [Install](#install) · [Set up your app](#set-up-your-own-app) · [Angular](#angular-projects) · [YAML reference](#configuration-reference) · [CLI walkthrough](#cli-walkthrough) · [Troubleshooting](#troubleshooting)
 
@@ -39,7 +39,7 @@ Portfolio/
 netreact init
 ```
 
-NetReact looks up to three folder levels deep for an ASP.NET Core web project and npm frontend projects. It detects a `dev` script or an Angular workspace with `angular.json` and a `start` script. If several frontends match, run `init` in an interactive terminal and pick one. If it prints **check this path**, set that service's `workingDirectory` yourself. If a configuration already exists, open it directly.
+NetReact looks up to three folder levels deep for ASP.NET Core and npm frontend projects. It detects a `dev` script or a `start` script in an Angular or Expo project. If several projects match, run `init` in an interactive terminal and choose the projects you want. If it prints **check this path**, set that service's `workingDirectory` yourself. To choose projects again and replace an existing configuration, run `netreact init --force`. Save any custom settings you want to keep first.
 
 For this layout, the backend runs in `./Backend` and the frontend runs in `./frontend`. See the annotated [configuration reference](#configuration-reference) or copy the YAML shown below into your application as `devrunner.yaml`.
 
@@ -175,9 +175,9 @@ To find an earlier error, close the shortcuts panel, switch to the service tab, 
 | Key                      | Action                                                                                                                                                |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Left / Right             | Switch tabs.                                                                                                                                          |
-| Mouse wheel / trackpad   | Scroll the active tab in terminals with mouse reporting. Scroll back to the bottom or press End to resume live output.                                |
-| Alt+drag                 | Select text directly in the VS Code terminal on Windows and Linux.                                                                                    |
-| `select`                 | Pause the display and enable ordinary drag selection. Run it in the NetReact tab and press Esc to resume.                                             |
+| Drag                     | Select visible text. Use your terminal's copy shortcut. |
+| `mouse`                  | Toggle mouse wheel scrolling in the active log tab. Enter it from the NetReact tab. Turn it off to select text by dragging. |
+| `select`                 | Pause screen updates while selecting text. Enter it from the NetReact tab and press Esc to resume. |
 | Up / Down or PgUp / PgDn | Scroll the current log by line or page.                                                                                                               |
 | Home / End               | Jump to the oldest retained log or resume live output.                                                                                                |
 | `/` then text            | Filter the current tab's logs. Esc clears the search.                                                                                                 |
