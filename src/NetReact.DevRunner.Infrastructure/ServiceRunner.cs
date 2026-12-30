@@ -115,6 +115,10 @@ public static class ServiceRunner
                 running.Add(name, child);
                 ReleaseProcess(child);
                 report(new(name, ServiceUpdateKind.Started, $"Started (PID {child.Process.Id})."));
+                if (child.Group.TryReadCpuTime(out TimeSpan cpuTime))
+                {
+                    report(new(name, ServiceUpdateKind.Notice, $"CPU time at launch: {cpuTime.TotalSeconds:F3} s"));
+                }
                 if (services[name]!.ReadyUrl is string url)
                 {
                     report(new(name, ServiceUpdateKind.WaitingForReady, $"Waiting for {url}"));
