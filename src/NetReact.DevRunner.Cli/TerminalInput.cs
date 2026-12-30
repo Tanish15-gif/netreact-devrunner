@@ -23,13 +23,11 @@ internal sealed class TerminalInput : IDisposable
         {
             var handle = GetStdHandle(-10);
             if (GetConsoleMode(handle, out _originalMode) &&
-                SetConsoleMode(handle, (_originalMode | MouseInput | ExtendedFlags) & ~(QuickEdit | VirtualTerminalInput)))
+                SetConsoleMode(handle, (_originalMode | QuickEdit | ExtendedFlags) & ~(MouseInput | VirtualTerminalInput)))
             {
                 _handle = handle;
             }
         }
-
-        SetMouseTracking(true);
     }
 
     public void SetMouseTracking(bool enabled)

@@ -21,6 +21,8 @@
 
 NetReact is an open-source .NET CLI that runs your **ASP.NET Core API** alongside **React, Angular, or React Native with Expo**. Start both with `netreact start`, switch between logs, and restart one service while the other keeps running.
 
+**New in 0.8.0.** Drag across dashboard text to select it directly. On Windows, the interactive Services panel shows live CPU and RAM for each service when the terminal is wide enough. Use `netreact init --force` to regenerate an existing configuration.
+
 **Try it in your browser.** Open the [Playground](https://lakshpandya27.github.io/net-react-promo-web/playground/), choose a frontend, and run `netreact init`. Pick an API, then run `netreact start`. The Playground simulates a session without installing anything or accessing your files.
 
 [Install](#install-netreact) · [Quick start](#set-up-your-own-app) · [Framework guides](#framework-guides) · [Configuration](#configuration-reference) · [Interactive CLI](#interactive-cli) · [Troubleshooting](#troubleshooting)
@@ -60,7 +62,7 @@ NetReact searches the current folder and up to three levels below it. It looks f
 - If it finds **multiple APIs or frontends**, choose one of each in an interactive terminal. NetReact saves the selected `.csproj` and frontend command in `devrunner.yaml`.
 - **Missing project?** If you see `check this path`, edit the service's `workingDirectory` and check its arguments before starting.
 
-If `devrunner.yaml` already exists, review it and skip `init`. NetReact leaves your file intact. [Learn more about project detection](https://lakshpandya27.github.io/net-react-promo-web/docs/detection/).
+If `devrunner.yaml` already exists, review it and skip `init`. To choose projects again and replace the entire configuration, run `netreact init --force`. Save any custom settings you want to keep first. [Learn more about project detection](https://lakshpandya27.github.io/net-react-promo-web/docs/detection/).
 
 ### 2. Check the setup and start both services
 
@@ -185,9 +187,9 @@ Press **?** to open the shortcuts for the current tab. Use an empty prompt on th
 | Key | Action |
 | --- | --- |
 | Left / Right | Switch tabs. |
-| Mouse wheel / trackpad | Scroll the active tab in terminals with mouse reporting. Scroll back to the bottom or press End to resume live output. |
-| Alt+drag | Select text directly in the VS Code terminal on Windows and Linux. |
-| `select` | Pause the display and enable ordinary drag selection. Run it in the NetReact tab and press Esc to resume. |
+| Drag | Select visible text. Use your terminal's copy shortcut. |
+| `mouse` | Toggle mouse wheel scrolling in the active log tab. Enter it from the NetReact tab. Turn it off to select text by dragging. |
+| `select` | Pause screen updates while selecting text. Enter it from the NetReact tab and press Esc to resume. |
 | Up / Down or PgUp / PgDn | Scroll the current log by line or page. |
 | Home / End | Jump to the oldest retained log or resume live output. |
 | `/` then text | Filter the current tab's logs. Esc clears the search. |

@@ -104,6 +104,66 @@ public sealed class ServiceProcessGroup : IDisposable
         return true;
     }
 
+    internal long? ReadWorkingSetBytes()
+    {
+        if (_job is null)
+            return null;
+
+        const int headerSize = 2 * sizeof(int);
+        const int processIdList = 3;
+        const int moreData = 234;
+        int capacity = 32;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            int size = checked(headerSize + capacity * IntPtr.Size);
+            nint buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.WriteInt32(buffer, 0);
+                if (QueryInformationJobObject(_job, processIdList, buffer, size, out _))
+                {
+                    int count = Marshal.ReadInt32(buffer, sizeof(int));
+                    if (count < 0 || count > capacity)
+                        return null;
+
+                    if (count == Marshal.ReadInt32(buffer))
+                    {
+                        long? total = null;
+                        for (int index = 0; index < count; index++)
+                        {
+                            int pid = Marshal.ReadIntPtr(buffer, headerSize + index * IntPtr.Size).ToInt32();
+                            try
+                            {
+                                using var process = Process.GetProcessById(pid);
+                                // A process can exit and its ID can be reused after the job query.
+                                if (IsProcessInJob(process.SafeHandle, _job, out bool inJob) && inJob)
+                                    total = (total ?? 0) + process.WorkingSet64;
+                            }
+                            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+                            {
+                                // This process exited or became unavailable during the sample.
+                            }
+                        }
+
+                        return total;
+                    }
+                }
+                else if (Marshal.GetLastWin32Error() != moreData)
+                {
+                    return null;
+                }
+
+                capacity = Math.Max(capacity * 2, Marshal.ReadInt32(buffer));
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+
+        return null;
+    }
+
     public void RequestStop()
     {
         if (_job is null) kill(-_id, 15);
@@ -154,6 +214,10 @@ public sealed class ServiceProcessGroup : IDisposable
     private static extern bool SetInformationJobObject(SafeFileHandle job, int type, ref ExtendedLimitInfo limits, int size);
     [DllImport("kernel32", SetLastError = true)]
     private static extern bool QueryInformationJobObject(SafeFileHandle job, int type, out Accounting info, int size, out int returned);
+    [DllImport("kernel32", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(SafeFileHandle job, int type, nint info, int size, out int returned);
+    [DllImport("kernel32", SetLastError = true)]
+    private static extern bool IsProcessInJob(SafeProcessHandle process, SafeFileHandle job, out bool result);
     [DllImport("kernel32", SetLastError = true)]
     private static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle process);
     [DllImport("kernel32", SetLastError = true)]

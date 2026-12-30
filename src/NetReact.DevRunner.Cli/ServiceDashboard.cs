@@ -20,6 +20,8 @@ internal sealed class ServiceDashboard
     private const int FullServiceColumnWidth = 68;
     private const int ServiceNameWidth = 12;
     private const int ServiceStatusWidth = 8;
+    private const int ServiceCpuWidth = 8;
+    private const int ServiceMemoryWidth = 10;
     private const int ServiceDiagnosticsWidth = 16;
     private const int ServiceAddressColumn = ServiceNameWidth + ServiceStatusWidth + ServiceDiagnosticsWidth + 6;
     private static readonly Regex TerminalEscape = new(
@@ -63,6 +65,7 @@ internal sealed class ServiceDashboard
     private bool _canReadKeys = true;
     private bool _showShortcuts;
     private bool _selectingText;
+    private bool _mouseScrolling;
     private ServiceRequest? _pendingBuild;
 
     public ServiceDashboard(
@@ -202,18 +205,19 @@ internal sealed class ServiceDashboard
                     return changed;
                 }
 
-                var wasSelecting = _selectingText;
-                if (wasSelecting && key.Key != ConsoleKey.Escape)
+                if (_selectingText && key.Key != ConsoleKey.Escape)
                     continue;
 
+                var wasTrackingMouse = _mouseScrolling && !_selectingText;
                 lock (_sync)
                 {
                     HandleKey(key, control, requests, size);
                     Interlocked.Increment(ref _revision);
                     changed = true;
                 }
-                if (wasSelecting != _selectingText)
-                    terminal.SetMouseTracking(!_selectingText);
+                var trackMouse = _mouseScrolling && !_selectingText;
+                if (wasTrackingMouse != trackMouse)
+                    terminal.SetMouseTracking(trackMouse);
             }
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException)
@@ -436,6 +440,7 @@ internal sealed class ServiceDashboard
                   restart all          Restart every service.
                   validate             Check devrunner.yaml.
                   clear, cls           Clear session activity.
+                  mouse                Toggle mouse wheel scrolling.
                   select               Pause the display to select and copy text.
                   help [command]       Show command help.
 
@@ -462,6 +467,12 @@ internal sealed class ServiceDashboard
                         _commands.Log.Append($"{Clean(page.Service!)}: {StatusLabel(page.Status)}",
                             StatusStyle(page.Status), DashboardLog.BoxPart.Content);
                     _commands.Log.Append("", FrameStyle, DashboardLog.BoxPart.Bottom);
+                    break;
+                case ["mouse"]:
+                    _mouseScrolling = !_mouseScrolling;
+                    Write(_mouseScrolling
+                        ? "Mouse scrolling is on. Type mouse again to restore drag selection."
+                        : "Mouse scrolling is off. Drag to select text.");
                     break;
                 case ["restart"] or ["restart", "all"]:
                     Request(requests, new(ServiceAction.Restart, null));
@@ -581,18 +592,32 @@ internal sealed class ServiceDashboard
 
     private void Publish(ServiceUpdate update)
     {
-        var line = Clean(update.Message);
-        if (line.Length == 0 || (line.StartsWith("dotnet watch", StringComparison.Ordinal)
-            && (line.Contains("Ctrl+R", StringComparison.OrdinalIgnoreCase)
-                || line.Contains("Ctrl + R", StringComparison.OrdinalIgnoreCase))))
-        {
-            return;
-        }
-
         lock (_sync)
         {
             var page = update.Service is null ? _commands : Array.Find(_pages, page => page.Service == update.Service);
             if (page is null)
+            {
+                return;
+            }
+
+            if (update.Kind == ServiceUpdateKind.Metrics)
+            {
+                if (page.Service is not null && page.IsActive &&
+                    (page.CpuPercent != update.CpuPercent || page.MemoryBytes != update.MemoryBytes))
+                {
+                    page.CpuPercent = update.CpuPercent;
+                    page.MemoryBytes = update.MemoryBytes;
+                    if (!_showShortcuts && (Current == page || Current == _commands))
+                        Interlocked.Increment(ref _revision);
+                }
+
+                return;
+            }
+
+            var line = Clean(update.Message);
+            if (line.Length == 0 || (line.StartsWith("dotnet watch", StringComparison.Ordinal)
+                && (line.Contains("Ctrl+R", StringComparison.OrdinalIgnoreCase)
+                    || line.Contains("Ctrl + R", StringComparison.OrdinalIgnoreCase))))
             {
                 return;
             }
@@ -604,6 +629,12 @@ internal sealed class ServiceDashboard
                 ServiceUpdateKind.Ready or ServiceUpdateKind.WaitingForReady))
             {
                 page.Status = update.Kind;
+                if (!page.IsActive || update.Kind == ServiceUpdateKind.Starting)
+                {
+                    page.CpuPercent = null;
+                    page.MemoryBytes = null;
+                }
+
                 if (update.Kind == ServiceUpdateKind.Starting)
                 {
                     page.FailureMessage = null;
@@ -833,6 +864,20 @@ internal sealed class ServiceDashboard
             .Append("  ")
             .Append(wide ? status.PadRight(ServiceStatusWidth) : status, StatusStyle(page.Status));
 
+        if (ShowCpuColumn(width))
+        {
+            var cpu = page.CpuPercent is double percent ? $"{percent:F1}%" : "—";
+            row.Append("  ").Append(cpu.PadRight(ServiceCpuWidth),
+                page.CpuPercent.HasValue ? Style.Plain : MutedStyle);
+        }
+
+        if (ShowMemoryColumn(width))
+        {
+            var memory = page.MemoryBytes is long bytes ? $"{bytes / 1_048_576d:F0} MiB" : "—";
+            row.Append("  ").Append(memory.PadRight(ServiceMemoryWidth),
+                page.MemoryBytes.HasValue ? Style.Plain : MutedStyle);
+        }
+
         if (wide || page.Warnings > 0 || page.Errors > 0)
         {
             var warnings = IssueCount(page.Warnings, wide ? " warn" : "W");
@@ -847,6 +892,12 @@ internal sealed class ServiceDashboard
 
     private static string IssueCount(int count, string suffix) =>
         count == 0 ? "" : (count > 99 ? "99+" : count.ToString()) + suffix;
+
+    private static bool ShowCpuColumn(int width) =>
+        OperatingSystem.IsWindows() && width >= FullServiceColumnWidth + ServiceCpuWidth + 2;
+
+    private static bool ShowMemoryColumn(int width) =>
+        ShowCpuColumn(width) && width >= FullServiceColumnWidth + ServiceCpuWidth + ServiceMemoryWidth + 4;
 
     private static string ServiceNameColumn(Page page, int availableWidth)
     {
@@ -869,10 +920,14 @@ internal sealed class ServiceDashboard
     {
         var (details, addresses) = ExtraServiceRows(size, serviceRows);
         var width = ServicePanelContentWidth(size);
+        var showCpu = ShowCpuColumn(width);
+        var showMemory = ShowMemoryColumn(width);
         if (ShowServiceColumns(size))
         {
             yield return Line("Service".PadRight(ServiceNameWidth + 2)
                 + "Status".PadRight(ServiceStatusWidth + 2)
+                + (showCpu ? "CPU".PadRight(ServiceCpuWidth + 2) : "")
+                + (showMemory ? "RAM".PadRight(ServiceMemoryWidth + 2) : "")
                 + "Diagnostics".PadRight(ServiceDiagnosticsWidth + 2) + "Address", MutedStyle);
         }
         foreach (var page in _pages.Take(serviceRows))
@@ -890,7 +945,9 @@ internal sealed class ServiceDashboard
             if (!page.HasLiveUrls)
                 continue;
 
-            var indent = width >= FullServiceColumnWidth ? new string(' ', ServiceAddressColumn) : "  ";
+            var addressColumn = ServiceAddressColumn + (showCpu ? ServiceCpuWidth + 2 : 0)
+                + (showMemory ? ServiceMemoryWidth + 2 : 0);
+            var indent = width >= FullServiceColumnWidth ? new string(' ', addressColumn) : "  ";
             foreach (var address in page.Urls.Skip(1).Take(addresses))
             {
                 yield return Line(indent + address, UrlStyle);
@@ -1114,6 +1171,8 @@ internal sealed class ServiceDashboard
         public string Title { get; } = title;
         public bool Watching { get; } = watching;
         public ServiceUpdateKind Status { get; set; }
+        public double? CpuPercent { get; set; }
+        public long? MemoryBytes { get; set; }
         public string? FailureMessage { get; set; }
         public int Warnings { get; set; }
         public int Errors { get; set; }
