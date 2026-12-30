@@ -94,6 +94,16 @@ public sealed class ServiceProcessGroup : IDisposable
         return accounting.ActiveProcesses > 0;
     }
 
+    internal bool TryReadCpuTime(out TimeSpan cpuTime)
+    {
+        cpuTime = default;
+
+        if (_job is null || !QueryInformationJobObject(_job, 1, out var accounting, Marshal.SizeOf<Accounting>(), out _)) return false;
+
+        cpuTime = TimeSpan.FromTicks(accounting.UserTime + accounting.KernelTime);
+        return true;
+    }
+
     public void RequestStop()
     {
         if (_job is null) kill(-_id, 15);

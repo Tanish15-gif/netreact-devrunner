@@ -22,10 +22,6 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
         [CommandOption("--plain")]
         [Description("Stream labeled logs without the live console.")]
         public bool Plain { get; init; }
-
-        [CommandOption("--force")]
-        [Description("Re-Initialize the Netreact devrunner.yaml")]
-        public bool Force { get; init; }
     }
 
     public override async Task<int> ExecuteAsync
