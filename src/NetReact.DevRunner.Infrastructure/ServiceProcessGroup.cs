@@ -176,11 +176,7 @@ public sealed class ServiceProcessGroup : IDisposable
         return null;
     }
 
-    public void RequestStop()
-    {
-        if (_job is null) kill(-_id, 15);
-        else GenerateConsoleCtrlEvent(1, (uint)_id);
-    }
+    public void RequestStop() => RequestStop(null);
 
     public void RequestStop(string? stopSignal)
     {
@@ -197,8 +193,8 @@ public sealed class ServiceProcessGroup : IDisposable
         }
         else
         {
-            var consoleSignal = signal is "SIGINT" or "INT" or "2" ? 0u : 1u;
-            GenerateConsoleCtrlEvent(consoleSignal, (uint)_id);
+            // Windows can target Ctrl+Break at one process group. Ctrl+C cannot be scoped.
+            GenerateConsoleCtrlEvent(1, (uint)_id);
         }
     }
 

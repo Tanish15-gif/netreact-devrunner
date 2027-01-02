@@ -49,7 +49,7 @@ internal static class NetReactHelp
             "" => Overview,
             "init" => Init,
             "validate" => Validate,
-            "doctor" => "Usage: netreact doctor [--config <path>]\nCheck each service executable, the .NET SDK, and configured npm scripts.",
+            "doctor" => "Usage: netreact doctor [--config <path>] [--env <name>]\nCheck each service executable, the .NET SDK, and configured npm scripts.",
             "start" => Start,
             _ => ""
         };
@@ -71,12 +71,21 @@ internal static class NetReactHelp
           validate   {ValidateDescription}
           doctor     Check service programs, SDK, and npm scripts.
           start      {StartDescription}
+          connect    Check status or control services in a running session.
+          run workflow <name>   Run tasks defined in the configuration.
+          proxy      Start the local reverse proxy.
+          cert       Create and trust a localhost development certificate.
+          secret     Set or retrieve a local secret.
+          policy     List, grant, deny or check role permissions.
+          plugin list           Show configured plugin assemblies.
+          state save|restore    Save or restore the config and environment selection.
           help       Show general help or help for a command.
 
         Options:
           -h, --help  Show this help.
           --version   Show the installed NetReact version.
           --info      Show version, runtime, and config location.
+          --enable-plugins  Load trusted plugins configured in YAML.
 
         Examples:
           netreact init
@@ -97,7 +106,7 @@ internal static class NetReactHelp
         """;
 
     private const string Validate = """
-        Usage: netreact validate [--config <path>]
+        Usage: netreact validate [--config <path>] [--env <name>]
 
         Reads devrunner.yaml in the current folder and checks schema version, service commands,
         and working directories. Relative paths are resolved from the config folder.
@@ -105,13 +114,15 @@ internal static class NetReactHelp
         """;
 
     private static readonly string Start = $"""
-        Usage: netreact start [SERVICE] [--config <path>] [--watch] [--plain]
+        Usage: netreact start [SERVICE] [--config <path>] [--env <name>] [--watch] [--plain] [--format text|json]
 
         Launches services from devrunner.yaml. .NET apps use dotnet run by default.
 
         Options:
           SERVICE   Start one service by its YAML name, e.g. netreact start backend.
           --config  Read a different YAML file. Service paths are relative to that file.
+          --env     Apply an environment overlay, e.g. devrunner.staging.yaml for --env staging.
+          --format  Use text (default) or json for one JSON event per line.
           --watch   Run .NET apps with dotnet watch run.
                     netreact start -- watch is also supported.
           --plain   Stream labeled logs to terminal scrollback. Used automatically

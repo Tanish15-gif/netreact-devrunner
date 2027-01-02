@@ -25,7 +25,7 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
         [Description("Stream labeled logs without the live console.")]
         public bool Plain { get; init; }
 
-        [CommandOption("--format")]
+        [CommandOption("--format <FORMAT>")]
         [Description("Output format (text, json).")]
         [DefaultValue("text")]
         public string Format { get; init; } = "text";
@@ -38,6 +38,13 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
         CancellationToken cancellationToken
     )
     {
+        var json = string.Equals(settings.Format, "json", StringComparison.OrdinalIgnoreCase);
+        if (!json && !string.Equals(settings.Format, "text", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine("Use --format text or --format json.");
+            return 1;
+        }
+
         var configFileName = settings.Config;
         string configPath = string.Empty;
         string configDirectory = string.Empty;
@@ -151,7 +158,7 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
                 .Where(service => service is not null)
                 .Select(service => service!.OtlpProtocol)
                 .FirstOrDefault(protocol => !string.IsNullOrWhiteSpace(protocol));
-            OtelExporter.Initialize(otlpEndpoint, otlpProtocol);
+            using var telemetry = OtelExporter.Initialize(otlpEndpoint, otlpProtocol);
             var services = config!.Services!;
             var redactor = new SecretRedactor();
             var secretStorePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetReact");
@@ -167,7 +174,7 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
                 }
             }
 
-            Action<ServiceUpdate> reporter = settings.Format == "json"
+            Action<ServiceUpdate> reporter = json
                 ? update => JsonReporter.Report(update, redactor)
                 : update => WritePlain(update, redactor);
 
@@ -212,7 +219,7 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
             }
 
             var capabilities = AnsiConsole.Profile.Capabilities;
-            if (!settings.Plain && capabilities.Ansi && capabilities.Interactive
+            if (!json && !settings.Plain && capabilities.Ansi && capabilities.Interactive
                 && !Console.IsInputRedirected && !Console.IsOutputRedirected)
             {
                 var dashboard = new ServiceDashboard(services, configPath, settings.Watch);
@@ -222,7 +229,8 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
                     shutdown));
             }
 
-            Console.WriteLine("Press Ctrl+C to stop all services.");
+            if (!json)
+                Console.WriteLine("Press Ctrl+C to stop all services.");
             return await RunWithScheduleAsync(() => ServiceRunner.RunAsync(
                 services,
                 configDirectory,

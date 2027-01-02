@@ -16,10 +16,10 @@ public static class OtelExporter
     private static readonly Histogram<double> Cpu = Meter.CreateHistogram<double>("devrunner.service.cpu_percent");
     private static readonly Histogram<long> Memory = Meter.CreateHistogram<long>("devrunner.service.memory_bytes");
 
-    public static void Initialize(string? endpoint = null, string? protocol = null)
+    public static IDisposable? Initialize(string? endpoint = null, string? protocol = null)
     {
         if (string.IsNullOrWhiteSpace(endpoint))
-            return;
+            return null;
 
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri))
             throw new ArgumentException("OTLP endpoint must be an absolute URI.", nameof(endpoint));
@@ -27,22 +27,56 @@ public static class OtelExporter
         var otlpProtocol = string.Equals(protocol, "grpc", StringComparison.OrdinalIgnoreCase)
             ? OtlpExportProtocol.Grpc
             : OtlpExportProtocol.HttpProtobuf;
+        Uri SignalEndpoint(string signal)
+        {
+            if (otlpProtocol == OtlpExportProtocol.Grpc)
+                return endpointUri;
+
+            // Accept a collector base URL or a signal URL from an existing config.
+            var path = endpointUri.AbsolutePath.TrimEnd('/');
+            foreach (var suffix in new[] { "/v1/metrics", "/v1/traces" })
+            {
+                if (path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    return new UriBuilder(endpointUri) { Path = path[..^suffix.Length] + "/v1/" + signal }.Uri;
+            }
+            return path.Length == 0
+                ? new UriBuilder(endpointUri) { Path = "/v1/" + signal }.Uri
+                : endpointUri;
+        }
+
         var tracerBuilder = Sdk.CreateTracerProviderBuilder();
         var meterBuilder = Sdk.CreateMeterProviderBuilder();
 
         tracerBuilder.AddSource(ActivitySource.Name).AddOtlpExporter(options =>
         {
-            options.Endpoint = endpointUri;
+            options.Endpoint = SignalEndpoint("traces");
             options.Protocol = otlpProtocol;
         });
         meterBuilder.AddMeter(Meter.Name).AddOtlpExporter(options =>
         {
-            options.Endpoint = endpointUri;
+            options.Endpoint = SignalEndpoint("metrics");
             options.Protocol = otlpProtocol;
         });
 
-        tracerBuilder.Build();
-        meterBuilder.Build();
+        var traces = tracerBuilder.Build();
+        try
+        {
+            return new Session(traces, meterBuilder.Build());
+        }
+        catch
+        {
+            traces.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class Session(TracerProvider traces, MeterProvider metrics) : IDisposable
+    {
+        public void Dispose()
+        {
+            traces.Dispose();
+            metrics.Dispose();
+        }
     }
 
     public static Activity? StartServiceActivity(string service, string operation)

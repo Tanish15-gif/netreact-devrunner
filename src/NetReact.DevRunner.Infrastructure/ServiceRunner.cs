@@ -30,6 +30,8 @@ public static class ServiceRunner
     )
     {
         var running = new Dictionary<string, RunningService>();
+        // Only services waiting for a dependency are eligible for polling.
+        var waitingForDependencies = new HashSet<string>(StringComparer.Ordinal);
         var restartAttempts = new Dictionary<string, int>();
         var allocatedPorts = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
         bool showMetrics = true;
@@ -90,13 +92,7 @@ public static class ServiceRunner
         {
             foreach (var name in services.Keys)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!await DependenciesHealthyAsync(name))
-                {
-                    report(new(name, ServiceUpdateKind.WaitingForReady, "Waiting for dependencies to become healthy."));
-                    continue;
-                }
-                if (!Start(name) && requests is null)
+                if (!await StartWhenReadyAsync(name) && requests is null)
                 {
                     return 1;
                 }
@@ -133,9 +129,11 @@ public static class ServiceRunner
                 }
                 pending.Add(pendingControlRequest);
 
-                if (pendingDependencyCheck is null)
-                    pendingDependencyCheck = Task.Delay(500, requestsLifetime.Token);
-                pending.Add(pendingDependencyCheck);
+                if (waitingForDependencies.Count > 0)
+                {
+                    pendingDependencyCheck ??= Task.Delay(500, requestsLifetime.Token);
+                    pending.Add(pendingDependencyCheck);
+                }
 
                 var completed = await Task.WhenAny(pending).WaitAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -156,7 +154,7 @@ public static class ServiceRunner
                         foreach (var target in thresholdTargets)
                         {
                             if (services.ContainsKey(target) && !running.ContainsKey(target))
-                                Start(target);
+                                await StartWhenReadyAsync(target);
                         }
                     }
                     continue;
@@ -165,13 +163,10 @@ public static class ServiceRunner
                 if (completed == pendingDependencyCheck)
                 {
                     pendingDependencyCheck = null;
-                    foreach (var name in services.Keys)
+                    foreach (var name in waitingForDependencies.ToArray())
                     {
-                        if (!running.ContainsKey(name) && await DependenciesHealthyAsync(name))
-                        {
-                            if (Start(name) && requests is null)
-                                continue;
-                        }
+                        if (!await StartWhenReadyAsync(name) && requests is null)
+                            return 1;
                     }
                     continue;
                 }
@@ -193,7 +188,8 @@ public static class ServiceRunner
 
                 var exited = running.Values.First(service => service.ExitCode == completed);
                 var code = await exited.ExitCode;
-                var outcome = code == 0 ? ServiceUpdateKind.Stopped : ServiceUpdateKind.Failure;
+                // StopServiceAsync emits Stopped once cleanup is complete.
+                var outcome = code == 0 ? ServiceUpdateKind.Notice : ServiceUpdateKind.Failure;
                 if (requests is null)
                 {
                     var plainExitedConfig = services[exited.Name];
@@ -211,7 +207,7 @@ public static class ServiceRunner
                         await Task.Delay(delay, requestsLifetime.Token);
                         running.Remove(exited.Name);
                         exited.Dispose();
-                        if (Start(exited.Name))
+                        if (await StartWhenReadyAsync(exited.Name))
                             continue;
                     }
                     report(new(exited.Name, outcome,
@@ -234,7 +230,7 @@ public static class ServiceRunner
                             $"Auto-restarting in {delay.TotalMilliseconds:F0}ms."));
                         await Task.Delay(delay, requestsLifetime.Token);
                         if (!running.ContainsKey(exited.Name))
-                            Start(exited.Name);
+                            await StartWhenReadyAsync(exited.Name);
                     }
                     else
                     {
@@ -350,8 +346,18 @@ public static class ServiceRunner
                 : null;
         }
 
-        bool Start(string name)
+        async Task<bool> StartWhenReadyAsync(string name)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await DependenciesHealthyAsync(name))
+            {
+                if (waitingForDependencies.Add(name))
+                    report(new(name, ServiceUpdateKind.WaitingForReady, "Waiting for dependencies to become healthy."));
+                return true;
+            }
+
+            waitingForDependencies.Remove(name);
+            using var activity = OtelExporter.StartServiceActivity(name, "start");
             report(new(name, ServiceUpdateKind.Starting, "Starting..."));
             try
             {
@@ -387,21 +393,13 @@ public static class ServiceRunner
                 if (!string.IsNullOrWhiteSpace(service.PreStart))
                 {
                     report(new(name, ServiceUpdateKind.Notice, $"Running PreStart: {service.PreStart}"));
-                    var startInfo = new ProcessStartInfo
+                    var directory = Path.GetFullPath(service.WorkingDirectory!, configDirectory);
+                    var exitCode = RunHook(service.PreStart, directory, name, report);
+                    if (exitCode != 0)
                     {
-                        FileName = service.PreStart,
-                        WorkingDirectory = Path.GetFullPath(service.WorkingDirectory!, configDirectory),
-                        UseShellExecute = false
-                    };
-                    using var process = Process.Start(startInfo);
-                    if (process is not null)
-                    {
-                        process.WaitForExit();
-                        if (process.ExitCode != 0)
-                        {
-                            report(new(name, ServiceUpdateKind.Failure, $"PreStart failed with exit code {process.ExitCode}."));
-                            return false;
-                        }
+                        activity?.SetStatus(ActivityStatusCode.Error);
+                        report(new(name, ServiceUpdateKind.Failure, $"PreStart failed with exit code {exitCode}."));
+                        return false;
                     }
                 }
 
@@ -429,6 +427,7 @@ public static class ServiceRunner
             catch (Exception exception) when (
                 exception is Win32Exception or InvalidOperationException or ArgumentException or IOException)
             {
+                activity?.SetStatus(ActivityStatusCode.Error);
                 allocatedPorts.Remove(name);
                 report(new(name, ServiceUpdateKind.Failure, $"Could not start. {exception.Message}"));
                 return false;
@@ -438,9 +437,17 @@ public static class ServiceRunner
         async Task ApplyRequestAsync(ServiceRequest request)
         {
             var targets = request.Service is null ? services.Keys.ToArray() : [request.Service];
+            var selected = targets.Where(running.ContainsKey).Select(name => running[name]).ToArray();
+            var action = request.Action;
+            if (action == ServiceAction.Toggle)
+            {
+                action = selected.Any(IsRunning) || targets.Any(waitingForDependencies.Contains)
+                    ? ServiceAction.Stop
+                    : ServiceAction.Start;
+            }
             var role = Environment.GetEnvironmentVariable("NETREACT_USER_ROLE");
             var policy = new LocalPolicyStore();
-            var permission = request.Action switch
+            var permission = action switch
             {
                 ServiceAction.Restart => "restart",
                 ServiceAction.Start => "start",
@@ -476,25 +483,20 @@ public static class ServiceRunner
                 return;
             }
 
-            var selected = targets.Where(running.ContainsKey).Select(name => running[name]).ToArray();
-            var startAfterStop = request.Action == ServiceAction.Restart
-                || request.Action == ServiceAction.Start
-                || request.Action == ServiceAction.Toggle && selected.All(service => service.Process.HasExited);
-
-            if (request.Action != ServiceAction.Start)
+            if (action != ServiceAction.Start)
             {
+                CancelPendingStarts(targets);
                 await StopAsync(selected, report);
                 foreach (var service in selected)
                     RemoveStopped(service);
             }
 
-            if (startAfterStop)
+            if (action is ServiceAction.Start or ServiceAction.Restart)
             {
                 foreach (var name in targets.Where(services.ContainsKey))
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
                     if (!running.ContainsKey(name))
-                        Start(name);
+                        await StartWhenReadyAsync(name);
                 }
             }
         }
@@ -539,8 +541,18 @@ public static class ServiceRunner
                 RemoveStopped(service);
 
             cancellationToken.ThrowIfCancellationRequested();
+            CancelPendingStarts(commands.Keys);
             building = commands.Keys.ToArray();
             build = RunBuildsAsync(commands, configDirectory, report, host, requestsLifetime.Token);
+        }
+
+        void CancelPendingStarts(IEnumerable<string> names)
+        {
+            foreach (var name in names)
+            {
+                if (waitingForDependencies.Remove(name))
+                    report(new(name, ServiceUpdateKind.Stopped, "Canceled pending start."));
+            }
         }
 
         void RemoveStopped(RunningService service)
@@ -657,10 +669,9 @@ public static class ServiceRunner
             RedirectStandardError = true
         };
 
+        // Target Ctrl+Break at this service's helper and its descendants only.
         if (OperatingSystem.IsWindows())
-        {
-            // startInfo.CreateNewProcessGroup = true; // Available in .NET 9+
-        }
+            startInfo.CreateNewProcessGroup = true;
 
         if (OperatingSystem.IsWindows() && string.Equals(service.Command, "npm", StringComparison.OrdinalIgnoreCase))
         {
@@ -859,58 +870,78 @@ public static class ServiceRunner
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    private static async Task StopAsync(IReadOnlyList<RunningService> running, Action<ServiceUpdate> report)
+    private static int RunHook(string path, string directory, string name, Action<ServiceUpdate> report)
     {
-        foreach (var service in running)
+        using var hook = new Process
         {
-            service.ProbeLifetime.Cancel();
-            if (service.Group.IsActive() || !service.Process.HasExited)
+            StartInfo = new ProcessStartInfo
+            {
+                FileName = Path.GetFullPath(path, directory),
+                WorkingDirectory = directory,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            }
+        };
+        hook.OutputDataReceived += (_, args) =>
+        {
+            if (args.Data is string line) report(new(name, ServiceUpdateKind.Output, line));
+        };
+        hook.ErrorDataReceived += (_, args) =>
+        {
+            if (args.Data is string line) report(new(name, ServiceUpdateKind.ErrorOutput, line));
+        };
+        hook.Start();
+        hook.BeginOutputReadLine();
+        hook.BeginErrorReadLine();
+        hook.WaitForExit();
+        return hook.ExitCode;
+    }
+
+    private static Task StopAsync(IReadOnlyList<RunningService> running, Action<ServiceUpdate> report) =>
+        Task.WhenAll(running.Select(service => StopServiceAsync(service, report)));
+
+    private static async Task StopServiceAsync(RunningService service, Action<ServiceUpdate> report)
+    {
+        using var activity = OtelExporter.StartServiceActivity(service.Name, "stop");
+        service.ProbeLifetime.Cancel();
+        try
+        {
+            if (IsRunning(service))
             {
                 report(new(service.Name, ServiceUpdateKind.Stopping, "Stopping..."));
                 service.Group.RequestStop(service.StopSignal);
             }
-        }
-        await Task.WhenAll(running.Select(service => service.Probe));
-        var elapsed = Stopwatch.StartNew();
-        var timeout = running.Count == 0
-            ? TimeSpan.Zero
-            : running.Select(service => service.StopTimeout.HasValue
-                ? TimeSpan.FromMilliseconds(Math.Max(0, service.StopTimeout.Value))
-                : ShutdownTimeout).Max();
-        while (elapsed.Elapsed < timeout && running.Any(service => !service.Process.HasExited || service.Group.IsActive()))
-            await Task.Delay(50);
+            await service.Probe;
+            var timeout = service.StopTimeout is int milliseconds
+                ? TimeSpan.FromMilliseconds(Math.Max(0, milliseconds))
+                : ShutdownTimeout;
+            var elapsed = Stopwatch.StartNew();
+            while (elapsed.Elapsed < timeout && IsRunning(service))
+                await Task.Delay(50);
 
-        foreach (var service in running)
-        {
-            try
+            // Keep control of descendants even when their original parent has already exited.
+            if (service.Group.IsActive()) service.Group.ForceStop();
+            if (!service.Process.HasExited) service.Process.Kill(entireProcessTree: true);
+            await service.Process.WaitForExitAsync().WaitAsync(ShutdownTimeout);
+            report(new(service.Name, ServiceUpdateKind.Stopped, "Stopped."));
+            OtelExporter.RecordServiceStatus(service.Name, "stopped");
+
+            if (!string.IsNullOrWhiteSpace(service.PostStop))
             {
-                // Keep control of descendants even when their original parent has already exited.
-                if (service.Group.IsActive()) service.Group.ForceStop();
-                if (!service.Process.HasExited) service.Process.Kill(entireProcessTree: true);
-                await service.Process.WaitForExitAsync().WaitAsync(
-                    service.StopTimeout.HasValue
-                        ? TimeSpan.FromMilliseconds(Math.Max(0, service.StopTimeout.Value))
-                        : ShutdownTimeout);
-                report(new(service.Name, ServiceUpdateKind.Stopped, "Stopped."));
-                OtelExporter.RecordServiceStatus(service.Name, "stopped");
-
-                if (!string.IsNullOrWhiteSpace(service.PostStop))
+                report(new(service.Name, ServiceUpdateKind.Notice, $"Running PostStop: {service.PostStop}"));
+                var exitCode = RunHook(service.PostStop, service.WorkingDirectory, service.Name, report);
+                if (exitCode != 0)
                 {
-                    report(new(service.Name, ServiceUpdateKind.Notice, $"Running PostStop: {service.PostStop}"));
-                    var startInfo = new ProcessStartInfo
-                    {
-                        FileName = service.PostStop,
-                        WorkingDirectory = service.WorkingDirectory,
-                        UseShellExecute = false
-                    };
-                    using var process = Process.Start(startInfo);
-                    process?.WaitForExit();
+                    activity?.SetStatus(ActivityStatusCode.Error);
+                    report(new(service.Name, ServiceUpdateKind.Failure, $"PostStop failed with exit code {exitCode}."));
                 }
             }
-            catch (Exception ex) when (ex is Win32Exception or TimeoutException or InvalidOperationException or AggregateException)
-            {
-                report(new(service.Name, ServiceUpdateKind.Failure, $"Could not finish shutdown. {ex.Message}"));
-            }
+        }
+        catch (Exception ex) when (ex is Win32Exception or TimeoutException or InvalidOperationException or AggregateException)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+            report(new(service.Name, ServiceUpdateKind.Failure, $"Could not finish shutdown. {ex.Message}"));
         }
     }
 
