@@ -29,6 +29,8 @@
     <None Include="../../README.md" Pack="true" PackagePath="/" />
     <None Include="../../docs/NUGET.md" Pack="true" PackagePath="/" />
     <None Include="../../CONTRIBUTING.md;../../CODE_OF_CONDUCT.md;../../SECURITY.md" Pack="true" PackagePath="/" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
     <PackageReference Include="Spectre.Console" Version="0.57.2" />
     <PackageReference Include="Spectre.Console.Cli" Version="0.57.2" />
   </ItemGroup>

@@ -4,7 +4,9 @@ public enum ServiceAction
 {
     Toggle,
     Restart,
-    Build
+    Build,
+    Start,
+    Stop
 }
 
 public readonly record struct ServiceRequest(ServiceAction Action, string? Service, IReadOnlyCollection<string>? ApprovedStops = null);

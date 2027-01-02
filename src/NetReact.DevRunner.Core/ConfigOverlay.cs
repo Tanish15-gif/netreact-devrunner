@@ -13,7 +13,11 @@ public static class ConfigOverlay
         var merged = new DevRunnerConfig
         {
             Version = overlayConfig.Version != 0 ? overlayConfig.Version : baseConfig.Version,
-            Services = baseConfig.Services is null ? null : new Dictionary<string, ServiceConfig?>(baseConfig.Services)
+            Services = baseConfig.Services is null ? null : new Dictionary<string, ServiceConfig?>(baseConfig.Services),
+            Proxy = overlayConfig.Proxy ?? baseConfig.Proxy,
+            Workflows = overlayConfig.Workflows ?? baseConfig.Workflows,
+            Schedule = overlayConfig.Schedule ?? baseConfig.Schedule,
+            Plugins = overlayConfig.Plugins ?? baseConfig.Plugins
         };
 
         if (overlayConfig.Services is not null)
@@ -54,7 +58,9 @@ public static class ConfigOverlay
                         AllowedRoles = overlayService.AllowedRoles ?? baseService.AllowedRoles,
                         OtlpEndpoint = overlayService.OtlpEndpoint ?? baseService.OtlpEndpoint,
                         OtlpProtocol = overlayService.OtlpProtocol ?? baseService.OtlpProtocol,
-                        TraceHeader = overlayService.TraceHeader ?? baseService.TraceHeader
+                        TraceHeader = overlayService.TraceHeader ?? baseService.TraceHeader,
+                        ProxyUrl = overlayService.ProxyUrl ?? baseService.ProxyUrl,
+                        PortBindings = overlayService.PortBindings ?? baseService.PortBindings
                     };
                 }
                 else
@@ -84,7 +90,9 @@ public static class ConfigOverlay
                         AllowedRoles = overlayService.AllowedRoles,
                         OtlpEndpoint = overlayService.OtlpEndpoint,
                         OtlpProtocol = overlayService.OtlpProtocol,
-                        TraceHeader = overlayService.TraceHeader
+                        TraceHeader = overlayService.TraceHeader,
+                        ProxyUrl = overlayService.ProxyUrl,
+                        PortBindings = overlayService.PortBindings
                     };
                 }
             }

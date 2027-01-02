@@ -31,8 +31,13 @@ public static class ServiceRunner
     {
         var running = new Dictionary<string, RunningService>();
         var restartAttempts = new Dictionary<string, int>();
+        var allocatedPorts = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
         bool showMetrics = true;
         using var requestsLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var controlRequests = Channel.CreateUnbounded<ServiceRequest>();
+        using var controlLifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        string statusSnapshot = "DevRunner is running.";
+        var controlServer = RunControlServerAsync();
         var host = serviceHostAssembly ?? System.Reflection.Assembly.GetEntryAssembly()!.Location;
         var build = Task.CompletedTask;
         string[] building = [];
@@ -98,6 +103,7 @@ public static class ServiceRunner
             }
 
             var pendingRequest = requests?.ReadAsync(requestsLifetime.Token).AsTask();
+            var pendingControlRequest = controlRequests.Reader.ReadAsync(controlLifetime.Token).AsTask();
             Task? pendingSample = null;
             Task? pendingDependencyCheck = null;
             while (true)
@@ -125,6 +131,7 @@ public static class ServiceRunner
                 {
                     pending.Add(pendingRequest);
                 }
+                pending.Add(pendingControlRequest);
 
                 if (pendingDependencyCheck is null)
                     pendingDependencyCheck = Task.Delay(500, requestsLifetime.Token);
@@ -174,6 +181,13 @@ public static class ServiceRunner
                     var request = await pendingRequest;
                     await ApplyRequestAsync(request);
                     pendingRequest = requests!.ReadAsync(requestsLifetime.Token).AsTask();
+                    continue;
+                }
+
+                if (completed == pendingControlRequest)
+                {
+                    await ApplyRequestAsync(await pendingControlRequest);
+                    pendingControlRequest = controlRequests.Reader.ReadAsync(controlLifetime.Token).AsTask();
                     continue;
                 }
 
@@ -237,9 +251,12 @@ public static class ServiceRunner
         finally
         {
             requestsLifetime.Cancel();
+            controlLifetime.Cancel();
             try
             {
                 await Task.WhenAll(build, StopAsync(running.Values.ToArray(), report));
+                try { await controlServer; }
+                catch (OperationCanceledException) when (controlLifetime.IsCancellationRequested) { }
             }
             finally
             {
@@ -339,6 +356,34 @@ public static class ServiceRunner
             try
             {
                 var service = services[name]!;
+                var environment = service.Env is null
+                    ? new Dictionary<string, string?>()
+                    : new Dictionary<string, string?>(service.Env);
+                allocatedPorts.TryGetValue(name, out var previousPorts);
+                var servicePorts = new Dictionary<string, int>(StringComparer.Ordinal);
+                if (service.PortBindings is not null)
+                {
+                    var reservedPorts = allocatedPorts.Values
+                        .SelectMany(bindings => bindings.Values)
+                        .ToHashSet();
+                    foreach (var (variable, preferredPort) in service.PortBindings)
+                    {
+                        var port = previousPorts is not null
+                            && previousPorts.TryGetValue(variable, out var previousPort)
+                            && PortAllocator.IsAvailable(previousPort)
+                                ? previousPort
+                                : PortAllocator.Allocate(preferredPort, reservedPorts);
+                        reservedPorts.Add(port);
+                        servicePorts[variable] = port;
+                        environment[variable] = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                }
+                allocatedPorts[name] = servicePorts;
+                foreach (var key in environment.Keys.ToArray())
+                {
+                    if (environment[key] is string value)
+                        environment[key] = PortAllocator.ResolveReferences(value, allocatedPorts);
+                }
                 if (!string.IsNullOrWhiteSpace(service.PreStart))
                 {
                     report(new(name, ServiceUpdateKind.Notice, $"Running PreStart: {service.PreStart}"));
@@ -360,8 +405,9 @@ public static class ServiceRunner
                     }
                 }
 
-                var child = StartService(name, service, configDirectory, watch, report, host);
+                var child = StartService(name, service, configDirectory, watch, report, host, environment);
                 running.Add(name, child);
+                UpdateStatusSnapshot();
                 ReleaseProcess(child);
                 report(new(name, ServiceUpdateKind.Started, $"Started (PID {child.Process.Id})."));
                 if (showMetrics && child.Group.TryReadCpuTime(out TimeSpan cpuTime))
@@ -383,6 +429,7 @@ public static class ServiceRunner
             catch (Exception exception) when (
                 exception is Win32Exception or InvalidOperationException or ArgumentException or IOException)
             {
+                allocatedPorts.Remove(name);
                 report(new(name, ServiceUpdateKind.Failure, $"Could not start. {exception.Message}"));
                 return false;
             }
@@ -393,7 +440,12 @@ public static class ServiceRunner
             var targets = request.Service is null ? services.Keys.ToArray() : [request.Service];
             var role = Environment.GetEnvironmentVariable("NETREACT_USER_ROLE");
             var policy = new LocalPolicyStore();
-            var permission = request.Action == ServiceAction.Restart ? "restart" : "stop";
+            var permission = request.Action switch
+            {
+                ServiceAction.Restart => "restart",
+                ServiceAction.Start => "start",
+                _ => "stop"
+            };
             if (policy.Rules.Count > 0
                 && !policy.IsAllowed(role, permission))
             {
@@ -426,12 +478,14 @@ public static class ServiceRunner
 
             var selected = targets.Where(running.ContainsKey).Select(name => running[name]).ToArray();
             var startAfterStop = request.Action == ServiceAction.Restart
-                || selected.All(service => service.Process.HasExited);
+                || request.Action == ServiceAction.Start
+                || request.Action == ServiceAction.Toggle && selected.All(service => service.Process.HasExited);
 
-            await StopAsync(selected, report);
-            foreach (var service in selected)
+            if (request.Action != ServiceAction.Start)
             {
-                RemoveStopped(service);
+                await StopAsync(selected, report);
+                foreach (var service in selected)
+                    RemoveStopped(service);
             }
 
             if (startAfterStop)
@@ -440,9 +494,7 @@ public static class ServiceRunner
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!running.ContainsKey(name))
-                    {
                         Start(name);
-                    }
                 }
             }
         }
@@ -497,6 +549,32 @@ public static class ServiceRunner
             {
                 running.Remove(service.Name);
                 service.Dispose();
+                UpdateStatusSnapshot();
+            }
+        }
+
+        void UpdateStatusSnapshot()
+        {
+            Volatile.Write(ref statusSnapshot, running.Count == 0
+                ? "No services are currently running."
+                : $"Running services: {string.Join(", ", running.Keys)}");
+        }
+
+        async Task RunControlServerAsync()
+        {
+            try
+            {
+                await LocalControlServer.RunAsync(
+                    configDirectory,
+                    controlRequests.Writer,
+                    () => Volatile.Read(ref statusSnapshot),
+                    controlLifetime.Token,
+                    services.Keys.ToArray());
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                report(new(null, ServiceUpdateKind.ErrorOutput,
+                    $"Local control is unavailable: {exception.Message}"));
             }
         }
     }
@@ -566,7 +644,8 @@ public static class ServiceRunner
         string configDirectory,
         bool watch,
         Action<ServiceUpdate> report,
-        string serviceHostAssembly)
+        string serviceHostAssembly,
+        IReadOnlyDictionary<string, string?>? environmentOverrides = null)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -605,6 +684,14 @@ public static class ServiceRunner
                 {
                     startInfo.EnvironmentVariables[envKey] = envVal;
                 }
+            }
+        }
+        if (environmentOverrides is not null)
+        {
+            foreach (var (overrideKey, overrideValue) in environmentOverrides)
+            {
+                if (overrideValue is not null)
+                    startInfo.EnvironmentVariables[overrideKey] = overrideValue;
             }
         }
 

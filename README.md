@@ -138,6 +138,8 @@ services:
 | `thresholdWindowSeconds` / `thresholdMinSamples` | Sliding-window settings used before an automatic threshold restart. |
 | `traceHeader` | Optional probe correlation header name; defaults to `X-Trace-Id`. Set `NETREACT_TRACE_ID` to inherit a trace ID. |
 | `otlpEndpoint` / `otlpProtocol` | Optional OTLP exporter endpoint and `grpc` or `http/protobuf` protocol. |
+| `proxyUrl` | Optional upstream URL used by the local reverse proxy for this service. |
+| `portBindings` | Optional preferred ports keyed by environment variable; if busy, a free port is selected and exported to the service. |
 
 Dependency conditions support `healthy` for HTTP-ready services and `tcp://host:port` for TCP startup gates:
 
@@ -167,6 +169,55 @@ netreact policy check operator restart
 | The config is in `config/dev.yaml` and the frontend is its sibling directory `frontend/` at the app root | `workingDirectory: ../frontend` |
 
 Match the capitalization on disk so the same file works across platforms. When using `netreact start --config ./config/dev.yaml`, the CLI still resolves service paths from `config/`. Review configurations before running them because each command runs with your account's permissions.
+
+### Proxy, workflows, schedules, and local control
+
+The local reverse proxy routes path prefixes to service `proxyUrl` destinations. A matching prefix is removed before the request is forwarded:
+
+```yaml
+services:
+  backend:
+    proxyUrl: http://127.0.0.1:5080
+proxy:
+  listenUrl: http://127.0.0.1:8080
+  routes:
+    /api:
+      service: backend
+```
+
+Run `netreact proxy --config devrunner.yaml` to start it. For HTTPS, run `netreact cert` once to create and trust a localhost development certificate, then set `https: true` and an `https://` `listenUrl` under `proxy`. `latencyMs` and `packetLossPercent` can be set on an individual route to simulate slow or unreliable requests. Reverse proxying is local-only; public tunnel integrations are not included.
+
+`portBindings` uses a preferred port and falls back when that port is occupied. DevRunner puts the chosen port in the named service environment variable. Other service environment values can refer to it with `${serviceName.VARIABLE}`:
+
+```yaml
+services:
+  backend:
+    portBindings:
+      APP_PORT: 5080
+    env:
+      ASPNETCORE_URLS: "http://127.0.0.1:${backend.APP_PORT}"
+```
+
+Named workflows are dependency graphs. Independent tasks run concurrently; a task starts only when its `dependsOn` tasks succeed:
+
+```yaml
+workflows:
+  verify:
+    tasks:
+      build:
+        command: dotnet
+        args: [build]
+      test:
+        command: dotnet
+        args: [test]
+        dependsOn: [build]
+```
+
+Run a workflow with `netreact run workflow verify`. A top-level `schedule` map accepts five-field cron expressions and runs those commands in the machine's local timezone while `netreact start` is active.
+
+`netreact connect --config devrunner.yaml` opens a local control prompt; `netreact connect --config devrunner.yaml --command status` sends one command. The named-pipe endpoint is scoped to the current user and configuration directory. `netreact state save --config devrunner.yaml --env staging` saves only the config path and environment selection; `netreact state restore` restarts services from that selection, without persisting process handles or decrypted secrets.
+
+External CLI DLL plugins are disabled by default. Configure DLL paths relative to the YAML file, keep them inside that config directory, and explicitly opt in with `netreact --enable-plugins ...`. Only load assemblies you trust; a plugin runs with the CLI user's permissions. Use `netreact plugin list` to inspect configured plugin paths.
 
 ## Interactive CLI
 

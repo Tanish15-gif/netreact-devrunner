@@ -153,19 +153,6 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
                 .FirstOrDefault(protocol => !string.IsNullOrWhiteSpace(protocol));
             OtelExporter.Initialize(otlpEndpoint, otlpProtocol);
             var services = config!.Services!;
-            var capabilities = AnsiConsole.Profile.Capabilities;
-            if (!settings.Plain && capabilities.Ansi && capabilities.Interactive
-                && !Console.IsInputRedirected && !Console.IsOutputRedirected)
-            {
-                var dashboard = new ServiceDashboard(services, configPath, settings.Watch);
-                return await dashboard.RunAsync(
-                    (requests, report) => ServiceRunner.RunAsync(
-                        services, configDirectory, settings.Watch, requests, report, shutdown.Token),
-                    shutdown);
-            }
-
-            Console.WriteLine("Press Ctrl+C to stop all services.");
-
             var redactor = new SecretRedactor();
             var secretStorePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetReact");
             if (Directory.Exists(secretStorePath))
@@ -184,13 +171,65 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
                 ? update => JsonReporter.Report(update, redactor)
                 : update => WritePlain(update, redactor);
 
-            return await ServiceRunner.RunAsync(
+            async Task<int> RunWithScheduleAsync(Func<Task<int>> runServices)
+            {
+                using var scheduleLifetime = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
+                var scheduleTask = config.Schedule is { Count: > 0 } schedule
+                    ? ScheduledTaskRunner.RunAsync(
+                        schedule,
+                        configDirectory,
+                        message => reporter(new(null, ServiceUpdateKind.Notice, message)),
+                        scheduleLifetime.Token)
+                    : Task.CompletedTask;
+                var serviceTask = runServices();
+                try
+                {
+                    if (scheduleTask != Task.CompletedTask)
+                    {
+                        var completed = await Task.WhenAny(serviceTask, scheduleTask);
+                        if (completed == scheduleTask && !shutdown.IsCancellationRequested)
+                        {
+                            try { await scheduleTask; }
+                            catch (Exception exception) when (exception is not OperationCanceledException)
+                            {
+                                reporter(new(null, ServiceUpdateKind.Failure, $"Scheduler stopped: {exception.Message}"));
+                            }
+                            shutdown.Cancel();
+                        }
+                    }
+                    return await serviceTask;
+                }
+                finally
+                {
+                    scheduleLifetime.Cancel();
+                    try { await scheduleTask; }
+                    catch (OperationCanceledException) when (scheduleLifetime.IsCancellationRequested) { }
+                    catch (Exception exception)
+                    {
+                        reporter(new(null, ServiceUpdateKind.Failure, $"Scheduler stopped: {exception.Message}"));
+                    }
+                }
+            }
+
+            var capabilities = AnsiConsole.Profile.Capabilities;
+            if (!settings.Plain && capabilities.Ansi && capabilities.Interactive
+                && !Console.IsInputRedirected && !Console.IsOutputRedirected)
+            {
+                var dashboard = new ServiceDashboard(services, configPath, settings.Watch);
+                return await RunWithScheduleAsync(() => dashboard.RunAsync(
+                    (requests, report) => ServiceRunner.RunAsync(
+                        services, configDirectory, settings.Watch, requests, report, shutdown.Token),
+                    shutdown));
+            }
+
+            Console.WriteLine("Press Ctrl+C to stop all services.");
+            return await RunWithScheduleAsync(() => ServiceRunner.RunAsync(
                 services,
                 configDirectory,
                 settings.Watch,
                 requests: null,
                 reporter,
-                shutdown.Token);
+                shutdown.Token));
         }
         finally
         {
