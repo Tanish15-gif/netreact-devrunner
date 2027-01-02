@@ -23,3 +23,34 @@ services:
     # autoRestartOnThreshold: true
     # thresholdWindowSeconds: 60
     # thresholdMinSamples: 3
+
+# Optional local reverse proxy. Run with `netreact proxy`.
+# services:
+#   backend:
+#     proxyUrl: http://127.0.0.1:5080
+# proxy:
+#   listenUrl: http://127.0.0.1:8080
+#   routes:
+#     /api:
+#       service: backend
+#       latencyMs: 0
+#       packetLossPercent: 0
+
+# Optional dependency graph: `netreact run workflow verify`.
+# workflows:
+#   verify:
+#     tasks:
+#       build:
+#         command: dotnet
+#         args: [build]
+#       test:
+#         command: dotnet
+#         args: [test]
+#         dependsOn: [build]
+
+# Optional local-timezone cron tasks, active while `netreact start` runs.
+# schedule:
+#   health-check:
+#     cron: "*/15 * * * *"
+#     command: dotnet
+#     args: [--version]
