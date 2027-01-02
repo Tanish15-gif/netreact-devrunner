@@ -130,6 +130,32 @@ services:
 | `command` | Required. The executable to launch, such as `dotnet` or `npm`. |
 | `args` | Optional list of arguments in order. For a specific project, use `[run, --project, "Store API.csproj"]`. The file name is one argument. |
 | `readyUrl` | Optional HTTP or HTTPS endpoint. The first 2xx response changes the service status to **Ready**. |
+| `dependsOn` | Optional map of upstream services and health conditions, for example `{database: healthy}`. |
+| `preStart` / `postStop` | Optional lifecycle command files run before startup and after shutdown. |
+| `stopSignal` / `stopTimeout` | Optional graceful signal (`SIGINT`, `SIGTERM`, or `SIGHUP`) and timeout in milliseconds. |
+| `restartPolicy` / backoff fields | Enables restart on crash; tune `restartInitialDelayMs`, `restartMaxDelayMs`, and `restartJitterRatio`. |
+| `cpuThresholdPercent` / `memoryThresholdBytes` | Optional alert thresholds; set `autoRestartOnThreshold: true` to restart after an alert. |
+| `thresholdWindowSeconds` / `thresholdMinSamples` | Sliding-window settings used before an automatic threshold restart. |
+| `traceHeader` | Optional probe correlation header name; defaults to `X-Trace-Id`. Set `NETREACT_TRACE_ID` to inherit a trace ID. |
+| `otlpEndpoint` / `otlpProtocol` | Optional OTLP exporter endpoint and `grpc` or `http/protobuf` protocol. |
+
+Dependency conditions support `healthy` for HTTP-ready services and `tcp://host:port` for TCP startup gates:
+
+```yaml
+services:
+  api:
+    dependsOn:
+      database: tcp://localhost:5432
+```
+
+Policy commands:
+
+```sh
+netreact policy list
+netreact policy grant operator restart
+netreact policy deny operator stop
+netreact policy check operator restart
+```
 
 **Choosing a working directory**
 
