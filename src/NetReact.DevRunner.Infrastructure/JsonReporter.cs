@@ -19,7 +19,12 @@ public static class JsonReporter
             message = update.Message,
             buildService = update.BuildService,
             cpuPercent = update.CpuPercent,
-            memoryBytes = update.MemoryBytes
+            memoryBytes = update.MemoryBytes,
+            latencyMs = update.LatencyMs,
+            minLatency = update.MinLatency,
+            maxLatency = update.MaxLatency,
+            averageLatency = update.AverageLatency,
+            latencyCount = update.LatencyCount
         };
         writer.WriteLine(JsonSerializer.Serialize(obj));
     }

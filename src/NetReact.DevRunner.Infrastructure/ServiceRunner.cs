@@ -199,7 +199,7 @@ public static class ServiceRunner
                 if (service.ReadyUrl is string url)
                 {
                     report(new(name, ServiceUpdateKind.WaitingForReady, $"Waiting for {url}"));
-                    child.Probe = ProbeAsync(name, url, report, child.ProbeLifetime.Token);
+                    child.Probe = ProbeAsync(name, url, report, child.LatencyHistogram, child.ProbeLifetime.Token);
                 }
                 return true;
             }
@@ -485,7 +485,7 @@ public static class ServiceRunner
             "Could not locate npm alongside node.exe. Add your Node.js installation folder to PATH.");
     }
 
-    private static async Task ProbeAsync(string name, string url, Action<ServiceUpdate> report, CancellationToken token)
+    private static async Task ProbeAsync(string name, string url, Action<ServiceUpdate> report, LatencyHistogram histogram, CancellationToken token)
     {
         try
         {
@@ -493,9 +493,24 @@ public static class ServiceRunner
             {
                 try
                 {
+                    var sw = Stopwatch.StartNew();
                     using var response = await ProbeClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+                    sw.Stop();
+
+                    histogram.Add(sw.Elapsed.TotalMilliseconds);
+                    report(new(name, ServiceUpdateKind.ProbeLatency, $"Latency: {sw.Elapsed.TotalMilliseconds:F0}ms") { LatencyMs = sw.Elapsed.TotalMilliseconds });
+
                     if (response.IsSuccessStatusCode)
                     {
+                        var stats = histogram.GetStats();
+                        report(new(name, ServiceUpdateKind.ProbeStats,
+                            $"Latency stats: min {stats.Min:F0}ms, max {stats.Max:F0}ms, avg {stats.Average:F0}ms, count {stats.Count}")
+                        {
+                            MinLatency = stats.Min,
+                            MaxLatency = stats.Max,
+                            AverageLatency = stats.Average,
+                            LatencyCount = stats.Count
+                        });
                         report(new(name, ServiceUpdateKind.Ready, $"Ready at {url}"));
                         return;
                     }
@@ -559,6 +574,7 @@ public static class ServiceRunner
         public CancellationTokenSource ProbeLifetime { get; } = new();
         public Task Probe { get; set; } = Task.CompletedTask;
         public (TimeSpan CpuTime, long Timestamp)? CpuBaseline { get; set; }
+        public LatencyHistogram LatencyHistogram { get; } = new();
 
         public void Dispose()
         {
