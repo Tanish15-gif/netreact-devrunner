@@ -360,7 +360,7 @@ public static class ServiceRunner
 
         if (OperatingSystem.IsWindows())
         {
-            startInfo.CreateNewProcessGroup = true;
+            // startInfo.CreateNewProcessGroup = true; // Available in .NET 9+
         }
 
         if (OperatingSystem.IsWindows() && string.Equals(service.Command, "npm", StringComparison.OrdinalIgnoreCase))
@@ -375,6 +375,17 @@ public static class ServiceRunner
         foreach (var argument in DotNetLaunch.GetArguments(service, watch))
         {
             startInfo.ArgumentList.Add(argument!);
+        }
+
+        if (service.Env is not null)
+        {
+            foreach (var (envKey, envVal) in service.Env)
+            {
+                if (envKey is not null && envVal is not null)
+                {
+                    startInfo.EnvironmentVariables[envKey] = envVal;
+                }
+            }
         }
 
         ServiceProcessGroup.Prepare(startInfo, serviceHostAssembly);
