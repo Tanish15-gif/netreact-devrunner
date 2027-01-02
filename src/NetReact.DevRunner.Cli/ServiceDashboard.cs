@@ -68,13 +68,16 @@ internal sealed class ServiceDashboard
     private bool _mouseScrolling;
     private ServiceRequest? _pendingBuild;
 
+    private readonly SecretRedactor? _redactor;
+
     public ServiceDashboard(
-        IReadOnlyDictionary<string, ServiceConfig?> services, string configPath, bool watch, TimeProvider? clock = null)
+        IReadOnlyDictionary<string, ServiceConfig?> services, string configPath, bool watch, TimeProvider? clock = null, SecretRedactor? redactor = null)
     {
         _configPath = configPath;
         _configDirectory = Path.GetDirectoryName(configPath)!;
         _services = services;
         _clock = clock ?? TimeProvider.System;
+        _redactor = redactor;
         _pages = services.Select(service => new Page(
                 service.Key, GetTitle(service.Key, service.Value!, _configDirectory), DotNetLaunch.IsWatching(service.Value!, watch)))
             .Append(_commands).ToArray();
@@ -614,6 +617,14 @@ internal sealed class ServiceDashboard
                 return;
             }
 
+            if (update.Kind == ServiceUpdateKind.ProbeStats)
+            {
+                if (page.Service is not null && update.P95Latency is double p95 && update.P99Latency is double p99)
+                {
+                    page.LatencyDetail = $"Latency p95 {p95:F0}ms · p99 {p99:F0}ms";
+                }
+            }
+
             var line = Clean(update.Message);
             if (line.Length == 0 || (line.StartsWith("dotnet watch", StringComparison.Ordinal)
                 && (line.Contains("Ctrl+R", StringComparison.OrdinalIgnoreCase)
@@ -638,6 +649,7 @@ internal sealed class ServiceDashboard
                 if (update.Kind == ServiceUpdateKind.Starting)
                 {
                     page.FailureMessage = null;
+                    page.LatencyDetail = null;
                     page.Warnings = page.Errors = 0;
                     page.LastWarning = page.LastError = null;
                     page.DiagnosticsAwaitingMessage = null;
@@ -1178,8 +1190,9 @@ internal sealed class ServiceDashboard
         public int Errors { get; set; }
         public string? LastWarning { get; set; }
         public string? LastError { get; set; }
+        public string? LatencyDetail { get; set; }
         public DiagnosticSeverity? DiagnosticsAwaitingMessage { get; set; }
-        public string? DiagnosticDetail => LastError ?? FailureMessage ?? LastWarning;
+        public string? DiagnosticDetail => LastError ?? FailureMessage ?? LastWarning ?? LatencyDetail;
         public long? UrlLookupStarted { get; set; }
         public HashSet<string> Urls { get; } = new(StringComparer.Ordinal);
         public bool IsActive => Status is ServiceUpdateKind.Starting or ServiceUpdateKind.Started

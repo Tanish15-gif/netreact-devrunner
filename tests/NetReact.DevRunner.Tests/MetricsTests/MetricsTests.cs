@@ -52,4 +52,38 @@ public sealed class MetricsTests
         Assert.Equal(20, reportedUpdate.AverageLatency);
         Assert.Equal(3, reportedUpdate.LatencyCount);
     }
+
+    [Fact]
+    public void ProbeStats_IncludesTraceId()
+    {
+        var updates = new List<ServiceUpdate>();
+        var reporter = new Action<ServiceUpdate>(updates.Add);
+
+        var update = new ServiceUpdate("test", ServiceUpdateKind.ProbeStats, "Latency stats")
+        {
+            TraceId = "test-trace-id"
+        };
+
+        reporter(update);
+
+        var reportedUpdate = updates.Single();
+        Assert.Equal("test-trace-id", reportedUpdate.TraceId);
+    }
+
+    [Theory]
+    [InlineData(89.9, false)]
+    [InlineData(90.0, false)]
+    [InlineData(90.1, true)]
+    public void IsHighCpu_ReturnsCorrectResult(double cpu, bool expected)
+    {
+        Assert.Equal(expected, ThresholdChecker.IsHighCpu(cpu));
+    }
+
+    [Theory]
+    [InlineData(1024 * 1024 * 1024, false)]
+    [InlineData(1024L * 1024 * 1024 + 1, true)]
+    public void IsHighMemory_ReturnsCorrectResult(long memory, bool expected)
+    {
+        Assert.Equal(expected, ThresholdChecker.IsHighMemory(memory));
+    }
 }

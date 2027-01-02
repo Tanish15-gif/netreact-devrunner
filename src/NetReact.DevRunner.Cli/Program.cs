@@ -34,8 +34,16 @@ app.Configure(config =>
         .WithDescription("Check service programs, SDK, and npm scripts.");
     config.AddCommand<ValidateCommand>("validate")
         .WithDescription(NetReactHelp.ValidateDescription);
+    config.AddCommand<PolicyCommand>("policy")
+        .WithDescription("List or manage local destructive-action policies.");
     config.AddCommand<StartCommand>("start")
         .WithDescription(NetReactHelp.StartDescription);
+    config.AddBranch("secret", branch =>
+    {
+        branch.SetDescription("Manage secrets");
+        branch.AddCommand<NetReact.DevRunner.Cli.Commands.Secret.SetSecretCommand>("set").WithDescription("Set a secret");
+        branch.AddCommand<NetReact.DevRunner.Cli.Commands.Secret.GetSecretCommand>("get").WithDescription("Get a secret");
+    });
 });
 
 return await app.RunAsync(args);

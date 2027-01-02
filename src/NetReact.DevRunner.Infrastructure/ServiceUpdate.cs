@@ -23,7 +23,8 @@ public enum ServiceUpdateKind
     Failure,
     Metrics,
     ProbeLatency,
-    ProbeStats
+    ProbeStats,
+    Alert
 }
 
 public readonly record struct ServiceUpdate(string? Service, ServiceUpdateKind Kind, string Message)
@@ -36,4 +37,7 @@ public readonly record struct ServiceUpdate(string? Service, ServiceUpdateKind K
     public double? MaxLatency { get; init; }
     public double? AverageLatency { get; init; }
     public int? LatencyCount { get; init; }
+    public double? P95Latency { get; init; }
+    public double? P99Latency { get; init; }
+    public string? TraceId { get; init; }
 }

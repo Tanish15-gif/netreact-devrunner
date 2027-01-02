@@ -1,4 +1,6 @@
+using System;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using NetReact.DevRunner.Core;
 using NetReact.DevRunner.Infrastructure;
@@ -71,7 +73,40 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
                 Console.Error.WriteLine($"Unknown service '{selected}'. Available: {string.Join(", ", available.Keys)}.");
                 return 1;
             }
-            config.Services = new() { [selected] = service };
+
+            var selectedServices = new Dictionary<string, ServiceConfig?>();
+            var pending = new Stack<string>();
+            pending.Push(selected);
+            while (pending.Count > 0)
+            {
+                var name = pending.Pop();
+                if (selectedServices.ContainsKey(name)) continue;
+                if (!available.TryGetValue(name, out var selectedConfig) || selectedConfig is null)
+                    continue;
+                selectedServices[name] = selectedConfig;
+                if (selectedConfig.DependsOn is not null)
+                {
+                    foreach (var dependency in selectedConfig.DependsOn.Keys)
+                        pending.Push(dependency);
+                }
+            }
+            config.Services = selectedServices;
+        }
+
+        if (config?.Services is { Count: > 0 } servicesToStart)
+        {
+            var userRole = Environment.GetEnvironmentVariable("NETREACT_USER_ROLE");
+            foreach (var (name, service) in servicesToStart)
+            {
+                if (service?.AllowedRoles is { Count: > 0 } allowedRoles)
+                {
+                    if (string.IsNullOrEmpty(userRole) || !allowedRoles.Contains(userRole))
+                    {
+                        Console.Error.WriteLine($"User with role '{userRole ?? "none"}' is not authorized to start service '{name}'.");
+                        return 1;
+                    }
+                }
+            }
         }
 
         var errors = YamlConfigFile.GetErrors(config, configDirectory).ToArray();
@@ -108,6 +143,15 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
 
         try
         {
+            var otlpEndpoint = config!.Services!.Values
+                .Where(service => service is not null)
+                .Select(service => service!.OtlpEndpoint)
+                .FirstOrDefault(endpoint => !string.IsNullOrWhiteSpace(endpoint));
+            var otlpProtocol = config.Services.Values
+                .Where(service => service is not null)
+                .Select(service => service!.OtlpProtocol)
+                .FirstOrDefault(protocol => !string.IsNullOrWhiteSpace(protocol));
+            OtelExporter.Initialize(otlpEndpoint, otlpProtocol);
             var services = config!.Services!;
             var capabilities = AnsiConsole.Profile.Capabilities;
             if (!settings.Plain && capabilities.Ansi && capabilities.Interactive
@@ -121,7 +165,25 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
             }
 
             Console.WriteLine("Press Ctrl+C to stop all services.");
-            Action<ServiceUpdate> reporter = settings.Format == "json" ? JsonReporter.Report : WritePlain;
+
+            var redactor = new SecretRedactor();
+            var secretStorePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetReact");
+            if (Directory.Exists(secretStorePath))
+            {
+                var store = new SecretStore(secretStorePath);
+                foreach (var file in Directory.GetFiles(secretStorePath, "*.secret"))
+                {
+                    var key = Path.GetFileNameWithoutExtension(file);
+                    var secret = store.GetSecret(key);
+                    if (secret != null)
+                        redactor.AddSecret(secret);
+                }
+            }
+
+            Action<ServiceUpdate> reporter = settings.Format == "json"
+                ? update => JsonReporter.Report(update, redactor)
+                : update => WritePlain(update, redactor);
+
             return await ServiceRunner.RunAsync(
                 services,
                 configDirectory,
@@ -136,27 +198,28 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
         }
     }
 
-    private static void WritePlain(ServiceUpdate update)
+    private static void WritePlain(ServiceUpdate update, SecretRedactor? redactor)
     {
+        var message = redactor?.Redact(update.Message) ?? update.Message;
         if (update.Service is null)
         {
-            Console.WriteLine(update.Message);
+            Console.WriteLine(message);
             return;
         }
 
         switch (update.Kind)
         {
             case ServiceUpdateKind.Output:
-                Console.WriteLine($"[{update.Service} stdout] {update.Message}");
+                Console.WriteLine($"[{update.Service} stdout] {message}");
                 break;
             case ServiceUpdateKind.ErrorOutput:
-                Console.Error.WriteLine($"[{update.Service} stderr] {update.Message}");
+                Console.Error.WriteLine($"[{update.Service} stderr] {message}");
                 break;
             case ServiceUpdateKind.Failure:
-                Console.Error.WriteLine($"[{update.Service}] {update.Message}");
+                Console.Error.WriteLine($"[{update.Service}] {message}");
                 break;
             default:
-                Console.WriteLine($"[{update.Service}] {update.Message}");
+                Console.WriteLine($"[{update.Service}] {message}");
                 break;
         }
     }

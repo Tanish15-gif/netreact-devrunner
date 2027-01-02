@@ -73,6 +73,12 @@ public static class YamlConfigFile
             yield break;
         }
 
+        var cycle = FindDependencyCycle(services);
+        if (cycle is not null)
+        {
+            yield return $"Dependency cycle detected: {string.Join(" -> ", cycle)}.";
+        }
+
         foreach (var (name, service) in services)
         {
             if (service is null)
@@ -85,6 +91,22 @@ public static class YamlConfigFile
             {
                 yield return $"Service '{name}' needs a command.";
             }
+            else
+            {
+                var error = "";
+                try
+                {
+                    Validator.ValidateCommand(service.Command);
+                }
+                catch (ArgumentException ex)
+                {
+                    error = ex.Message;
+                }
+                if (!string.IsNullOrEmpty(error))
+                {
+                    yield return $"Service '{name}': {error}";
+                }
+            }
 
             if (service.ReadyUrl is not null && (!Uri.TryCreate(service.ReadyUrl, UriKind.Absolute, out var uri)
                 || uri.Scheme is not ("http" or "https")))
@@ -95,6 +117,81 @@ public static class YamlConfigFile
             if (service.Args?.Contains(null) == true)
             {
                 yield return $"Service '{name}' has a null argument.";
+            }
+            else if (service.Args is not null)
+            {
+                foreach (var argument in service.Args)
+                {
+                    if (argument is null) continue;
+                    string? argumentError = null;
+                    try
+                    {
+                        Validator.ValidateArgument(argument);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        argumentError = ex.Message;
+                    }
+                    if (argumentError is not null)
+                        yield return $"Service '{name}': {argumentError}";
+                }
+            }
+
+            if (service.DependsOn is not null)
+            {
+                foreach (var (dependency, condition) in service.DependsOn)
+                {
+                    if (!services.ContainsKey(dependency))
+                    {
+                        yield return $"Service '{name}' depends on unknown service '{dependency}'.";
+                    }
+                    else if (!string.IsNullOrWhiteSpace(condition)
+                        && !condition.Equals("healthy", StringComparison.OrdinalIgnoreCase)
+                        && !condition.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase)
+                        && !condition.StartsWith("tcp:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        yield return $"Service '{name}' dependency '{dependency}' has unsupported condition '{condition}'.";
+                    }
+                }
+
+            }
+
+            if (service.StopSignal is not null
+                && service.StopSignal.Trim().ToUpperInvariant() is not ("SIGINT" or "SIGTERM" or "SIGHUP"))
+            {
+                yield return $"Service '{name}' has unsupported stopSignal '{service.StopSignal}'.";
+            }
+
+            if (service.StopTimeout is < 0)
+            {
+                yield return $"Service '{name}' stopTimeout cannot be negative.";
+            }
+
+            if (service.RestartInitialDelayMs is < 0 || service.RestartMaxDelayMs is < 0)
+            {
+                yield return $"Service '{name}' restart delays cannot be negative.";
+            }
+
+            if (service.RestartJitterRatio is < 0 or > 1)
+            {
+                yield return $"Service '{name}' restartJitterRatio must be between 0 and 1.";
+            }
+
+            if (service.CpuThresholdPercent is < 0 or > 100)
+            {
+                yield return $"Service '{name}' cpuThresholdPercent must be between 0 and 100.";
+            }
+            if (service.ThresholdWindowSeconds is < 1)
+            {
+                yield return $"Service '{name}' thresholdWindowSeconds must be at least 1.";
+            }
+            if (service.ThresholdMinSamples is < 1)
+            {
+                yield return $"Service '{name}' thresholdMinSamples must be at least 1.";
+            }
+            if (service.MemoryThresholdBytes is < 0)
+            {
+                yield return $"Service '{name}' memoryThresholdBytes cannot be negative.";
             }
 
             if (service.Env?.Values.Any(v => v is null) == true)
@@ -110,7 +207,11 @@ public static class YamlConfigFile
             {
                 var fullRoot = Path.GetFullPath(configDirectory);
                 var targetPath = Path.GetFullPath(Path.Combine(configDirectory, service.WorkingDirectory));
-                if (!targetPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+                var relative = Path.GetRelativePath(fullRoot, targetPath);
+                if (Path.IsPathRooted(relative)
+                    || relative.Equals("..", StringComparison.Ordinal)
+                    || relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                    || relative.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal))
                 {
                     yield return $"Service '{name}' has an unsafe workingDirectory outside the configuration root.";
                 }
@@ -131,6 +232,51 @@ public static class YamlConfigFile
                     }
                 }
             }
+
+        }
+    }
+
+    private static IReadOnlyList<string>? FindDependencyCycle(
+        IReadOnlyDictionary<string, ServiceConfig?> services)
+    {
+        var state = new Dictionary<string, int>(StringComparer.Ordinal);
+        var stack = new Stack<string>();
+        foreach (var name in services.Keys)
+        {
+            var found = Visit(name);
+            if (found is not null) return found;
+        }
+        return null;
+
+        IReadOnlyList<string>? Visit(string name)
+        {
+            if (state.TryGetValue(name, out var value))
+            {
+                if (value != 1) return null;
+                var items = stack.ToArray();
+                var cycleStart = Array.FindIndex(items, item =>
+                    string.Equals(item, name, StringComparison.Ordinal));
+                if (cycleStart < 0) return [name, name];
+                var found = items.Take(cycleStart + 1).Reverse().ToArray();
+                return found.Concat([name]).ToArray();
+            }
+
+            state[name] = 1;
+            stack.Push(name);
+            if (services.TryGetValue(name, out var service) && service?.DependsOn is not null)
+            {
+                foreach (var dependency in service.DependsOn.Keys)
+                {
+                    if (services.ContainsKey(dependency))
+                    {
+                        var found = Visit(dependency);
+                        if (found is not null) return found;
+                    }
+                }
+            }
+            stack.Pop();
+            state[name] = 2;
+            return null;
         }
     }
 }

@@ -11,6 +11,7 @@ public sealed class ServiceProcessGroup : IDisposable
 {
     public const string HelperArgument = "--netreact-service-host";
     private readonly SafeFileHandle? _job;
+    private readonly Process? _process;
     private readonly int _id;
 
     public static void Prepare(ProcessStartInfo start, string serviceHostAssembly)
@@ -28,6 +29,7 @@ public sealed class ServiceProcessGroup : IDisposable
     public ServiceProcessGroup(Process process)
     {
         _id = process.Id;
+        _process = process;
         if (!OperatingSystem.IsWindows()) return;
         _job = CreateJobObjectW(0, null);
         try
@@ -98,7 +100,13 @@ public sealed class ServiceProcessGroup : IDisposable
     {
         cpuTime = default;
 
-        if (_job is null || !QueryInformationJobObject(_job, 1, out var accounting, Marshal.SizeOf<Accounting>(), out _)) return false;
+        if (_job is null)
+        {
+            if (_process is null || _process.HasExited) return false;
+            cpuTime = _process.TotalProcessorTime;
+            return true;
+        }
+        if (!QueryInformationJobObject(_job, 1, out var accounting, Marshal.SizeOf<Accounting>(), out _)) return false;
 
         cpuTime = TimeSpan.FromTicks(accounting.UserTime + accounting.KernelTime);
         return true;
@@ -107,7 +115,11 @@ public sealed class ServiceProcessGroup : IDisposable
     internal long? ReadWorkingSetBytes()
     {
         if (_job is null)
-            return null;
+        {
+            if (_process is null || _process.HasExited) return null;
+            try { return _process.WorkingSet64; }
+            catch (InvalidOperationException) { return null; }
+        }
 
         const int headerSize = 2 * sizeof(int);
         const int processIdList = 3;
@@ -168,6 +180,26 @@ public sealed class ServiceProcessGroup : IDisposable
     {
         if (_job is null) kill(-_id, 15);
         else GenerateConsoleCtrlEvent(1, (uint)_id);
+    }
+
+    public void RequestStop(string? stopSignal)
+    {
+        var signal = stopSignal?.Trim().ToUpperInvariant();
+        if (_job is null)
+        {
+            var number = signal switch
+            {
+                "SIGINT" or "INT" or "2" => 2,
+                "SIGHUP" or "HUP" or "1" => 1,
+                _ => 15
+            };
+            kill(-_id, number);
+        }
+        else
+        {
+            var consoleSignal = signal is "SIGINT" or "INT" or "2" ? 0u : 1u;
+            GenerateConsoleCtrlEvent(consoleSignal, (uint)_id);
+        }
     }
 
     public void ForceStop()

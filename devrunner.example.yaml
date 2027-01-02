@@ -12,3 +12,14 @@ services:
     workingDirectory: ./frontend      # Folder containing package.json
     command: npm
     args: [run, dev]                   # Use [start] for Angular projects with npm start
+    # restartPolicy: true
+    # restartInitialDelayMs: 1000
+    # restartMaxDelayMs: 30000
+    # restartJitterRatio: 0.2
+    # stopSignal: SIGTERM
+    # stopTimeout: 3000
+    # cpuThresholdPercent: 90
+    # memoryThresholdBytes: 1073741824
+    # autoRestartOnThreshold: true
+    # thresholdWindowSeconds: 60
+    # thresholdMinSamples: 3
