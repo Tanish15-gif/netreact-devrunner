@@ -9,7 +9,44 @@
     <PackageId>NetReact.DevRunner</PackageId>
     <ToolCommandName>netreact</ToolCommandName>
     <Version>0.8.0</Version>
-    <PackageReleaseNotes>Show live CPU and RAM for each service in the Windows dashboard. Select terminal text by dragging. Toggle mouse wheel log scrolling with the mouse command. Regenerate devrunner.yaml with netreact init --force.</PackageReleaseNotes>
+    <PackageReleaseNotes>
+      New in NetReact DevRunner 0.8.0
+
+      Dashboard and usability
+      - Live per-service CPU and RAM monitoring.
+      - Direct terminal text selection.
+      - Optional mouse-wheel log scrolling.
+      - Regenerate configurations using netreact init --force.
+
+      Security and configuration
+      - Environment-specific configuration overlays.
+      - Encrypted local secret storage and log redaction.
+      - Role-based service permissions.
+
+      Service lifecycle
+      - Pre-start and post-stop hooks.
+      - Automatic restarts with backoff and jitter.
+      - HTTP and TCP dependency checks.
+      - Configurable shutdown and resource thresholds.
+
+      Networking and automation
+      - Local reverse proxy with HTTPS support.
+      - Network latency and failure simulation.
+      - Automatic port allocation.
+      - Parallel workflows and scheduled tasks.
+      - Local session control and configuration state restoration.
+      - Optional CLI plugins.
+
+      Observability
+      - Structured JSON logging.
+      - HTTP readiness latency statistics with P95 and P99.
+      - OpenTelemetry metrics and traces.
+
+      Bug fixes and stability improvements
+      - Improved independent service restarts.
+      - Fixed unintended service restarts after manual stops.
+      - Improved JSON output and process cleanup.
+    </PackageReleaseNotes>
     <Authors>Tanish Gupta; Lakshmana Pandian P</Authors>
     <Description>Run ASP.NET Core, React, and Angular development services from one terminal.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
