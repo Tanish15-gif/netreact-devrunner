@@ -126,8 +126,8 @@ public class SecretStore : ISecretStore
         byte[] nonce = RandomNumberGenerator.GetBytes(12);
         byte[] tag = new byte[16];
         byte[] cipherText = new byte[key.Length];
-        using var derive = new Rfc2898DeriveBytes(GetUserIdentity(), salt, 100000, HashAlgorithmName.SHA256);
-        using var aes = new AesGcm(derive.GetBytes(32), tagSizeInBytes: 16);
+        byte[] derivedKey = Rfc2898DeriveBytes.Pbkdf2(GetUserIdentity(), salt, 100_000, HashAlgorithmName.SHA256, 32);
+        using var aes = new AesGcm(derivedKey, tagSizeInBytes: 16);
         aes.Encrypt(nonce, key, cipherText, tag);
 
         var envelope = new byte[4 + 16 + 12 + 16 + cipherText.Length];
@@ -149,8 +149,8 @@ public class SecretStore : ISecretStore
         byte[] tag = envelope[32..48];
         byte[] cipherText = envelope[48..80];
         byte[] key = new byte[cipherText.Length];
-        using var derive = new Rfc2898DeriveBytes(GetUserIdentity(), salt, 100000, HashAlgorithmName.SHA256);
-        using var aes = new AesGcm(derive.GetBytes(32), tagSizeInBytes: 16);
+        byte[] derivedKey = Rfc2898DeriveBytes.Pbkdf2(GetUserIdentity(), salt, 100_000, HashAlgorithmName.SHA256, 32);
+        using var aes = new AesGcm(derivedKey, tagSizeInBytes: 16);
         aes.Decrypt(nonce, cipherText, tag, key);
         return key;
     }
