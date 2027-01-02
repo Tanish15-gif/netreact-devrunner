@@ -22,6 +22,11 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
         [CommandOption("--plain")]
         [Description("Stream labeled logs without the live console.")]
         public bool Plain { get; init; }
+
+        [CommandOption("--format")]
+        [Description("Output format (text, json).")]
+        [DefaultValue("text")]
+        public string Format { get; init; } = "text";
     }
 
     public override async Task<int> ExecuteAsync
@@ -116,12 +121,13 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
             }
 
             Console.WriteLine("Press Ctrl+C to stop all services.");
+            Action<ServiceUpdate> reporter = settings.Format == "json" ? JsonReporter.Report : WritePlain;
             return await ServiceRunner.RunAsync(
                 services,
                 configDirectory,
                 settings.Watch,
                 requests: null,
-                WritePlain,
+                reporter,
                 shutdown.Token);
         }
         finally
