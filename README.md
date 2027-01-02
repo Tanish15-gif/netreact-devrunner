@@ -137,7 +137,7 @@ services:
 | `cpuThresholdPercent` / `memoryThresholdBytes` | Optional alert thresholds; set `autoRestartOnThreshold: true` to restart after an alert. |
 | `thresholdWindowSeconds` / `thresholdMinSamples` | Sliding-window settings used before an automatic threshold restart. |
 | `traceHeader` | Optional probe correlation header name; defaults to `X-Trace-Id`. Set `NETREACT_TRACE_ID` to inherit a trace ID. |
-| `otlpEndpoint` / `otlpProtocol` | Optional OTLP exporter endpoint and `grpc` or `http/protobuf` protocol. |
+| `otlpEndpoint` / `otlpProtocol` | Send telemetry to the configured OTLP endpoint using `grpc` or `http/protobuf`. Export is off by default. |
 | `proxyUrl` | Optional upstream URL used by the local reverse proxy for this service. |
 | `portBindings` | Optional preferred ports keyed by environment variable; if busy, a free port is selected and exported to the service. |
 

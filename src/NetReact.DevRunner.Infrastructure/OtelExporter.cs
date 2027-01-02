@@ -18,34 +18,28 @@ public static class OtelExporter
 
     public static void Initialize(string? endpoint = null, string? protocol = null)
     {
+        if (string.IsNullOrWhiteSpace(endpoint))
+            return;
+
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUri))
+            throw new ArgumentException("OTLP endpoint must be an absolute URI.", nameof(endpoint));
+
+        var otlpProtocol = string.Equals(protocol, "grpc", StringComparison.OrdinalIgnoreCase)
+            ? OtlpExportProtocol.Grpc
+            : OtlpExportProtocol.HttpProtobuf;
         var tracerBuilder = Sdk.CreateTracerProviderBuilder();
         var meterBuilder = Sdk.CreateMeterProviderBuilder();
 
-        if (string.IsNullOrWhiteSpace(endpoint))
+        tracerBuilder.AddSource(ActivitySource.Name).AddOtlpExporter(options =>
         {
-            tracerBuilder.AddSource(ActivitySource.Name).AddConsoleExporter();
-            meterBuilder.AddMeter(Meter.Name).AddConsoleExporter();
-        }
-        else if (!Uri.TryCreate(endpoint, UriKind.Absolute, out _))
+            options.Endpoint = endpointUri;
+            options.Protocol = otlpProtocol;
+        });
+        meterBuilder.AddMeter(Meter.Name).AddOtlpExporter(options =>
         {
-            throw new ArgumentException("OTLP endpoint must be an absolute URI.", nameof(endpoint));
-        }
-        else
-        {
-            var otlpProtocol = string.Equals(protocol, "grpc", StringComparison.OrdinalIgnoreCase)
-                ? OtlpExportProtocol.Grpc
-                : OtlpExportProtocol.HttpProtobuf;
-            tracerBuilder.AddSource(ActivitySource.Name).AddOtlpExporter(options =>
-            {
-                options.Endpoint = new Uri(endpoint);
-                options.Protocol = otlpProtocol;
-            });
-            meterBuilder.AddMeter(Meter.Name).AddOtlpExporter(options =>
-            {
-                options.Endpoint = new Uri(endpoint);
-                options.Protocol = otlpProtocol;
-            });
-        }
+            options.Endpoint = endpointUri;
+            options.Protocol = otlpProtocol;
+        });
 
         tracerBuilder.Build();
         meterBuilder.Build();
