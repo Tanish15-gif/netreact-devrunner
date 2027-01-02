@@ -49,7 +49,7 @@ internal sealed class ServiceDashboard
     private static readonly Style PromptRuleStyle = new(new Color(72, 90, 96));
     private static readonly string[] FooterHints = ["Ctrl+B build", "Ctrl+U services", "Ctrl+C quit", "/ search"];
 
-    private readonly Lock _sync = new();
+    private readonly object _sync = new();
     private readonly Page[] _pages;
     private readonly IReadOnlyDictionary<string, ServiceConfig?> _services;
     private readonly Page _commands = new(null, "NetReact");

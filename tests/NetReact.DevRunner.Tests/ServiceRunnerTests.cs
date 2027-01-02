@@ -23,6 +23,27 @@ public class ServiceRunnerTests
     }
 
     [Fact]
+    public async Task ServicePassesCustomEnvironmentVariables()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var config = Node("console.log('ENV_VAL=' + process.env.TEST_CUSTOM_ENV)");
+        config.Env = new Dictionary<string, string?> { ["TEST_CUSTOM_ENV"] = "HelloNetReactEnv" };
+        var services = new Dictionary<string, ServiceConfig?> { ["envtest"] = config };
+
+        var outputs = new List<string>();
+        var exitCode = await ServiceRunner.RunAsync(services, Environment.CurrentDirectory, false,
+            null, update => {
+                if (update.Kind == ServiceUpdateKind.Output)
+                {
+                    outputs.Add(update.Message);
+                }
+            }, timeout.Token, HostAssembly);
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains(outputs, m => m.Contains("ENV_VAL=HelloNetReactEnv"));
+    }
+
+    [Fact]
     public async Task RestartRebindsChildPortAndKeepsPeerAlive()
     {
         var childPort = AvailablePort();
