@@ -21,11 +21,24 @@
 
 NetReact is an open-source .NET CLI that runs your **ASP.NET Core API** alongside **React, Angular, or React Native with Expo**. Start both with `netreact start`, switch between logs, and restart one service while the other keeps running.
 
-**New in 0.8.0.** Drag across dashboard text to select it directly. On Windows, the interactive Services panel shows live CPU and RAM for each service when the terminal is wide enough. Use `netreact init --force` to regenerate an existing configuration.
-
 **Try it in your browser.** Open the [Playground](https://lakshpandya27.github.io/net-react-promo-web/playground/), choose a frontend, and run `netreact init`. Pick an API, then run `netreact start`. The Playground simulates a session without installing anything or accessing your files.
 
-[Install](#install-netreact) · [Quick start](#set-up-your-own-app) · [Framework guides](#framework-guides) · [Configuration](#configuration-reference) · [Interactive CLI](#interactive-cli) · [Troubleshooting](#troubleshooting)
+[Install](#install-netreact) · [Quick start](#set-up-your-own-app) · [Frameworks](#framework-guides) · [YAML](#configuration-reference) · [Secrets](#environments-and-secrets) · [Recovery](#startup-and-recovery) · [Workflows](#workflows-and-schedules) · [Proxy](#local-proxy-and-ports) · [Dashboard](#interactive-cli) · [Troubleshooting](#troubleshooting)
+
+## What’s new in 0.8.0
+
+| When you want to… | Use |
+| --- | --- |
+| Switch to a different API in the same repository | Run `netreact init --force` to repeat project selection. Back up custom YAML first. |
+| Control a session from another terminal | Run `netreact connect --command "restart backend"` to restart the API while the frontend stays up. |
+| Inspect service performance | Check CPU and RAM on Windows and the p95/p99 timings for HTTP readiness probes. Drag to select visible log text. |
+| Run the same app with different settings | Use `--env staging` for configuration overrides and `secrets` for values stored under your user account. |
+| Coordinate startup and recovery | Wait for HTTP or TCP readiness, run lifecycle hooks, and configure retries or resource-based restarts. |
+| Test a slow or unreliable connection | Route requests through the local proxy with optional HTTPS, delay and simulated failures. |
+| Automate repeated work | Define parallel builds, ordered tasks or schedules. Save a configuration choice or opt into trusted CLI plugins. |
+| Collect diagnostics | Stream one JSON event per line or export metrics and service lifecycle traces over OTLP. |
+
+**Fixed in this version.** On Windows, restarting one service leaves the runner and its other services running. A manual stop also cancels a pending start. Hook output follows the selected log format, and normal exits produce a single `Stopped` event.
 
 ## Install NetReact
 
@@ -36,7 +49,17 @@ dotnet tool install --global NetReact.DevRunner
 netreact --version
 ```
 
-Already installed? Close active NetReact sessions and run `dotnet tool update --global NetReact.DevRunner`.
+This installs the latest published package. If `netreact --version` reports an earlier version, you can try 0.8.0 locally. From the repository root, use the .NET 11 SDK to pack and install an isolated copy.
+
+```sh
+dotnet pack src/NetReact.DevRunner.Cli -c Release -o ./artifacts/nuget
+dotnet tool install NetReact.DevRunner --version 0.8.0 --source ./artifacts/nuget --tool-path ./artifacts/tools
+./artifacts/tools/netreact --version
+```
+
+Use the full path to that local `netreact` executable in your app folder. This keeps your global installation unchanged.
+
+Already installed globally? Close active NetReact sessions and run `dotnet tool update --global NetReact.DevRunner`.
 
 ## Set up your own app
 
@@ -62,7 +85,7 @@ NetReact searches the current folder and up to three levels below it. It looks f
 - If it finds **multiple APIs or frontends**, choose one of each in an interactive terminal. NetReact saves the selected `.csproj` and frontend command in `devrunner.yaml`.
 - **Missing project?** If you see `check this path`, edit the service's `workingDirectory` and check its arguments before starting.
 
-If `devrunner.yaml` already exists, review it and skip `init`. To choose projects again and replace the entire configuration, run `netreact init --force`. Save any custom settings you want to keep first. [Learn more about project detection](https://lakshpandya27.github.io/net-react-promo-web/docs/detection/).
+If `devrunner.yaml` already exists, review it and skip `init`. To choose projects again and replace the entire configuration, run `netreact init --force`. Back up custom settings first. NetReact writes the new configuration to a temporary file before replacing the original. It does not merge custom services or workflows. [Learn more about project detection](https://lakshpandya27.github.io/net-react-promo-web/docs/detection/).
 
 ### 2. Check the setup and start both services
 
@@ -78,7 +101,7 @@ Look for `Service checks passed.` before starting. The doctor checks your config
 
 ### 3. Try a restart
 
-Press **Ctrl+U** to open the **NetReact** tab and see both service URLs. Type `restart frontend` and press Enter. The frontend restarts while your API stays up. Press **Ctrl+C** to end the session.
+Press **Ctrl+U** to open the **NetReact** tab and see both service URLs. Type `restart backend` and press Enter. Watch the API start again while your frontend stays open. You can also [control a running session](#control-a-running-session) from a second terminal. Press **Ctrl+C** to end the session.
 
 On your next visit, just run `netreact start`. For .NET Hot Reload, use `netreact start --watch` or run only the API with `netreact start backend --watch`.
 
@@ -130,34 +153,13 @@ services:
 | `command` | Required. The executable to launch, such as `dotnet` or `npm`. |
 | `args` | Optional list of arguments in order. For a specific project, use `[run, --project, "Store API.csproj"]`. The file name is one argument. |
 | `readyUrl` | Optional HTTP or HTTPS endpoint. The first 2xx response changes the service status to **Ready**. |
-| `dependsOn` | Optional map of upstream services and health conditions, for example `{database: healthy}`. |
-| `preStart` / `postStop` | Optional lifecycle command files run before startup and after shutdown. |
-| `stopSignal` / `stopTimeout` | Optional graceful signal (`SIGINT`, `SIGTERM`, or `SIGHUP`) and timeout in milliseconds. |
-| `restartPolicy` / backoff fields | Enables restart on crash; tune `restartInitialDelayMs`, `restartMaxDelayMs`, and `restartJitterRatio`. |
-| `cpuThresholdPercent` / `memoryThresholdBytes` | Optional alert thresholds; set `autoRestartOnThreshold: true` to restart after an alert. |
-| `thresholdWindowSeconds` / `thresholdMinSamples` | Sliding-window settings used before an automatic threshold restart. |
-| `traceHeader` | Optional probe correlation header name; defaults to `X-Trace-Id`. Set `NETREACT_TRACE_ID` to inherit a trace ID. |
-| `otlpEndpoint` / `otlpProtocol` | Send telemetry to the configured OTLP endpoint using `grpc` or `http/protobuf`. Export is off by default. |
-| `proxyUrl` | Optional upstream URL used by the local reverse proxy for this service. |
-| `portBindings` | Optional preferred ports keyed by environment variable; if busy, a free port is selected and exported to the service. |
-
-Dependency conditions support `healthy` for HTTP-ready services and `tcp://host:port` for TCP startup gates:
-
-```yaml
-services:
-  api:
-    dependsOn:
-      database: tcp://localhost:5432
-```
-
-Policy commands:
-
-```sh
-netreact policy list
-netreact policy grant operator restart
-netreact policy deny operator stop
-netreact policy check operator restart
-```
+| `env` / `secrets` | Set [environment variables and secret mappings](#environments-and-secrets) for the service. |
+| `allowedRoles` | Restrict service access to specific [local roles](#limit-service-actions). |
+| `dependsOn` / `preStart` / `postStop` | [Wait for dependencies and run lifecycle hooks](#startup-and-recovery). |
+| `restartPolicy` / `stopSignal` / `stopTimeout` | Configure crash retries, the shutdown signal and the grace period in milliseconds. |
+| `cpuThresholdPercent` / `memoryThresholdBytes` | [Alert or restart on sustained resource use](#monitor-resource-use-and-startup-latency). |
+| `traceHeader` / `otlpEndpoint` / `otlpProtocol` | Correlate probes and [export metrics and traces](#export-json-or-opentelemetry). |
+| `proxyUrl` / `portBindings` | [Route requests and select available ports](#local-proxy-and-ports). |
 
 **Choosing a working directory**
 
@@ -166,58 +168,224 @@ netreact policy check operator restart
 | The web `.csproj` is next to `devrunner.yaml` | `workingDirectory: .` |
 | The web project is in `src/Store.Api/` | `workingDirectory: ./src/Store.Api` |
 | The frontend manifest is in `Client App/package.json` | `workingDirectory: "./Client App"` |
-| The config is in `config/dev.yaml` and the frontend is its sibling directory `frontend/` at the app root | `workingDirectory: ../frontend` |
+| The frontend is in `frontend/` beside `devrunner.build.yaml` | `workingDirectory: ./frontend` |
 
-Match the capitalization on disk so the same file works across platforms. When using `netreact start --config ./config/dev.yaml`, the CLI still resolves service paths from `config/`. Review configurations before running them because each command runs with your account's permissions.
+Keep service folders inside the directory containing the YAML file. For sibling projects, put the file in their common parent. Paths such as `../frontend` are rejected. Match the capitalization on disk and review unfamiliar configurations before running them. Commands execute with your account's permissions.
 
-### Proxy, workflows, schedules, and local control
+## Environments and secrets
 
-The local reverse proxy routes path prefixes to service `proxyUrl` destinations. A matching prefix is removed before the request is forwarded:
+### Change settings without editing the base file
+
+Keep shared settings in `devrunner.yaml`. To give the frontend a different API address for staging, save this **separate file** as `devrunner.staging.yaml` beside it.
+
+```yaml
+services:
+  frontend:
+    env:
+      VITE_API_URL: "https://staging.example.com"
+```
+
+```sh
+netreact validate --env staging
+netreact doctor --env staging
+netreact start --env staging
+```
+
+NetReact merges service settings by name and `env` entries by key. The frontend still runs the command from the base file. Your Vite code can read `import.meta.env.VITE_API_URL`. Keep private values out of `VITE_*` variables because Vite exposes them to the browser.
+
+`--env` selects a YAML overlay. Your framework still handles its own `.env` files. With `--config devrunner.build.yaml --env staging`, NetReact looks for `devrunner.build.staging.yaml`. A missing overlay is an error.
+
+### Pass a secret to the API
+
+The `secret set` and `secret get` commands require `NETREACT_USER_ROLE=admin`. Try a dummy value in a temporary PowerShell session.
+
+```powershell
+$env:NETREACT_USER_ROLE = "admin"
+netreact secret set portfolio-api-key demo-only
+netreact secret get portfolio-api-key
+```
+
+Add this mapping under the existing `services.backend` entry.
+
+```yaml
+secrets:
+  Payments__ApiKey: portfolio-api-key
+```
+
+On startup, NetReact looks up `portfolio-api-key` and passes its value to the backend as `Payments__ApiKey`. ASP.NET Core reads it as `Payments:ApiKey`. A missing key produces a log message and the service can still start, so validate required settings in your API.
+
+NetReact uses Windows DPAPI or AES-GCM on Linux and macOS for local storage. It masks mapped values and recognized token patterns in service output. **Keep real values out of screenshots and shared logs.** Shell history can retain arguments passed to `set`, and `get` prints the value in full.
+
+### Limit service actions
+
+Set `allowedRoles: [developer, operator]` on a service to limit who can run it. Set `NETREACT_USER_ROLE` in the shell that starts NetReact. For local control permissions, inspect the current rules before changing them.
+
+```sh
+netreact policy list
+netreact policy grant operator restart
+netreact policy check operator restart
+netreact policy deny operator restart
+```
+
+While rules exist, the runner checks requested service actions against the granted permissions. `deny` removes a grant. These local controls depend on a user-set environment variable, so use OS permissions for access control between users.
+
+## Startup and recovery
+
+For an API that serves `GET /health` on port 5083, merge these fields into the services from the [base configuration](#configuration-reference). Keep their existing `workingDirectory`, `command` and `args`.
 
 ```yaml
 services:
   backend:
-    proxyUrl: http://127.0.0.1:5080
+    readyUrl: http://localhost:5083/health
+    restartPolicy: true
+    restartInitialDelayMs: 1000
+    restartMaxDelayMs: 30000
+    restartJitterRatio: 0.2
+    stopTimeout: 5000
+  frontend:
+    dependsOn:
+      backend: healthy
+```
+
+- `netreact start frontend` also starts its declared backend dependency. The frontend waits for the first successful HTTP response (2xx). Without a `readyUrl`, `healthy` checks whether the process is running.
+- For a TCP check, replace `backend: healthy` with `backend: "tcp://localhost:5083"`. This checks whether the port accepts connections. Validation rejects dependency cycles.
+- If the API exits with a nonzero code, NetReact retries with increasing delays and a small random variation. A deliberate stop keeps it stopped. A running frontend stays up during an API restart.
+- To run setup and cleanup executables, set `preStart` and `postStop` to file paths relative to the service folder. A failing setup prevents launch. A failing cleanup appears in the log.
+- On shutdown, the example allows five seconds before forced cleanup. Unix supports `SIGTERM` (default), `SIGINT` and `SIGHUP`. Windows sends Ctrl+Break to the selected process group.
+
+### Monitor resource use and startup latency
+
+On Windows, widen the **Services** panel to see per-service CPU and RAM. For an optional memory limit, add these settings under `services.backend`.
+
+```yaml
+memoryThresholdBytes: 1073741824
+thresholdWindowSeconds: 30
+thresholdMinSamples: 5
+autoRestartOnThreshold: true
+```
+
+The example restarts the backend when the last 30 seconds contain at least five samples and every retained sample exceeds 1 GiB. Set `autoRestartOnThreshold: false` for alerts only. Use `cpuThresholdPercent` for a CPU limit.
+
+When `readyUrl` is set, NetReact measures HTTP requests until the first successful response. **p95** and **p99** describe the slow end of those startup probe timings. Probing stops once the service is ready. Each probe includes `X-Trace-Id` by default. Set `traceHeader` to rename it or `NETREACT_TRACE_ID` to reuse a known ID.
+
+### Export JSON or OpenTelemetry
+
+```sh
+netreact start --format json > session.jsonl
+```
+
+Each line on standard output is a JSON object with `timestamp`, `service`, `kind` and `message`. Metrics and probe events can also include `cpuPercent`, `memoryBytes`, `latencyMs` and `traceId`. This mode skips the interactive dashboard and wraps hook output in events.
+
+For OpenTelemetry, configure one collector for the session under a service such as `services.backend`.
+
+```yaml
+otlpEndpoint: http://127.0.0.1:4318
+otlpProtocol: http/protobuf
+```
+
+The HTTP example sends metrics to `/v1/metrics` and service start/stop traces to `/v1/traces`. For gRPC use `otlpProtocol: grpc` with your gRPC endpoint, typically `http://127.0.0.1:4317`. Export is off until you configure an endpoint.
+
+## Workflows and schedules
+
+`netreact init` creates service definitions. Add `workflows` yourself at the top level of `devrunner.yaml` when you need a repeatable task. The Portfolio example builds the API and frontend together, then checks that Vite produced `dist/index.html`. It assumes the frontend has a `build` script.
+
+On **Windows**, use `cmd.exe` to run `npm.cmd` in workflow and scheduled tasks. On **macOS and Linux**, use `command: npm` with `args: [run, build]` or `args: [run, lint]` in those tasks. Regular frontend services use `command: npm` on all three platforms.
+
+```yaml
+workflows:
+  build-app:
+    tasks:
+      build-api:
+        workingDirectory: ./Backend
+        command: dotnet
+        args: [build, Portfolio.Api.csproj]
+      build-web:
+        workingDirectory: ./frontend
+        command: cmd.exe
+        args: [/d, /c, npm.cmd, run, build]
+      check-output:
+        workingDirectory: ./frontend
+        command: node
+        args: [-e, "require('node:fs').accessSync('dist/index.html')"]
+        dependsOn: [build-api, build-web]
+```
+
+```sh
+netreact run workflow build-app
+```
+
+The first two tasks run in parallel. If either fails, the workflow returns a nonzero exit code and skips `check-output`. This command finishes after the build and checks. Use `netreact start` to run the development servers.
+
+To run the frontend's lint script every 15 minutes while a session is active, add a top-level `schedule`. The five cron fields use local time. This example requires a `lint` script in `frontend/package.json`.
+
+```yaml
+schedule:
+  lint-web:
+    cron: "*/15 * * * *"
+    workingDirectory: ./frontend
+    command: cmd.exe
+    args: [/d, /c, npm.cmd, run, lint]
+```
+
+## Local proxy and ports
+
+Merge the backend field into `services` and add `proxy` at the top level. Replace port 5083 with your API's actual address.
+
+```yaml
+services:
+  backend:
+    proxyUrl: http://127.0.0.1:5083
 proxy:
   listenUrl: http://127.0.0.1:8080
   routes:
     /api:
       service: backend
+      latencyMs: 250
+      packetLossPercent: 0
 ```
 
-Run `netreact proxy --config devrunner.yaml` to start it. For HTTPS, run `netreact cert` once to create and trust a localhost development certificate, then set `https: true` and an `https://` `listenUrl` under `proxy`. `latencyMs` and `packetLossPercent` can be set on an individual route to simulate slow or unreliable requests. Reverse proxying is local-only; public tunnel integrations are not included.
+Start the API, then run `netreact proxy` in a second terminal. A request to `http://127.0.0.1:8080/api/health` reaches `/health` on the API after a 250 ms delay. The root path `/` has no route here and returns 404. Set `packetLossPercent: 10` to simulate failures by returning HTTP 503 for roughly one in ten requests.
 
-`portBindings` uses a preferred port and falls back when that port is occupied. DevRunner puts the chosen port in the named service environment variable. Other service environment values can refer to it with `${serviceName.VARIABLE}`:
+For HTTPS, `netreact cert` creates and trusts a localhost development certificate. Then set `https: true` and an HTTPS `listenUrl` under `proxy`.
+
+### Pick a free port
+
+For an API that reads `ASPNETCORE_URLS`, add these fields to `services.backend`. Use `args: [run, --no-launch-profile]` if a .NET launch profile overrides the URL.
 
 ```yaml
-services:
-  backend:
-    portBindings:
-      APP_PORT: 5080
-    env:
-      ASPNETCORE_URLS: "http://127.0.0.1:${backend.APP_PORT}"
+portBindings:
+  APP_PORT: 5083
+env:
+  ASPNETCORE_URLS: "http://127.0.0.1:${backend.APP_PORT}"
 ```
 
-Named workflows are dependency graphs. Independent tasks run concurrently; a task starts only when its `dependsOn` tasks succeed:
+NetReact tries 5083 first and picks an available port if necessary. Other services can reference the selected port in their `env` entries once the backend has started. Fixed `readyUrl` and `proxyUrl` values still need to match the address your app uses.
 
-```yaml
-workflows:
-  verify:
-    tasks:
-      build:
-        command: dotnet
-        args: [build]
-      test:
-        command: dotnet
-        args: [test]
-        dependsOn: [build]
+## Control a running session
+
+With `netreact start` running, open another terminal in the same configuration directory under the same user account.
+
+```sh
+netreact connect --command status
+netreact connect --command "restart backend"
+netreact connect --command "stop frontend"
+netreact connect --command "start frontend"
 ```
 
-Run a workflow with `netreact run workflow verify`. A top-level `schedule` map accepts five-field cron expressions and runs those commands in the machine's local timezone while `netreact start` is active.
+`Request queued.` means the runner received the request. Check the dashboard for the result. Run `netreact connect` without `--command` for a prompt, or pass `--config` to target another configuration directory.
 
-`netreact connect --config devrunner.yaml` opens a local control prompt; `netreact connect --config devrunner.yaml --command status` sends one command. The named-pipe endpoint is scoped to the current user and configuration directory. `netreact state save --config devrunner.yaml --env staging` saves only the config path and environment selection; `netreact state restore` restarts services from that selection, without persisting process handles or decrypted secrets.
+### Resume a configuration
 
-External CLI DLL plugins are disabled by default. Configure DLL paths relative to the YAML file, keep them inside that config directory, and explicitly opt in with `netreact --enable-plugins ...`. Only load assemblies you trust; a plugin runs with the CLI user's permissions. Use `netreact plugin list` to inspect configured plugin paths.
+```sh
+netreact state save --config devrunner.yaml --env staging
+netreact state restore
+```
+
+The first command saves the configuration path and environment name. Run the second later to launch a fresh session with those choices. The saved state excludes running processes and decrypted secrets.
+
+### Add a CLI plugin
+
+Use `netreact plugin list` to inspect the DLL paths in the top-level `plugins` list. Keep the DLLs inside the configuration directory and use relative paths. Plugins are disabled by default. Use `netreact --enable-plugins <command>` only for assemblies you trust because they execute with your account’s permissions.
 
 ## Interactive CLI
 
@@ -281,12 +449,12 @@ Press **?** to open the shortcuts for the current tab. Use an empty prompt on th
 | Command or setting | When to use it |
 | --- | --- |
 | `netreact validate` | Check YAML and service folders before launching processes. |
-| `netreact start --config ./configs/demo.yaml` | Use an alternate config. Service paths are relative to that file. `doctor` and `validate` also accept `--config`. |
-| `netreact start --plain` | Keep labeled stdout and stderr in terminal scrollback. Redirecting input or output also selects this mode. |
+| `netreact start --config ./devrunner.build.yaml` | Use an alternate config. Service paths are relative to that file. `doctor` and `validate` also accept `--config`. |
+| `netreact start --plain` | Keep labeled stdout and stderr in terminal scrollback. Redirected sessions default to this mode unless you request JSON. |
 | `netreact start --help` | See launch options and keyboard controls from the shell. |
 | `netreact --info` | Show the tool version, runtime, OS, and default config path. |
 
-**Exit behavior.** In the interactive CLI you can restart a service after it exits. In plain mode the first observed service exit stops the remaining services and supplies the session exit code. Ctrl+C requests shutdown and returns 130.
+**Exit behavior.** In the interactive CLI you can restart a service after it exits. In plain and JSON modes, an unexpected nonzero exit can trigger a configured retry. Otherwise the first service process to exit ends the session with its exit code and stops the remaining services. Ctrl+C requests shutdown and returns 130.
 
 ## Troubleshooting
 
@@ -297,7 +465,7 @@ Check your installed versions with `dotnet --list-sdks`, `node --version`, and `
 | `devrunner.yaml` cannot be found | Run `netreact --info` to see the expected path. Open the app root or pass `--config` to `start`. |
 | npm reports a missing `package.json` or npm script | Check the frontend's `workingDirectory` and the `dev` or `start` script in its manifest. Run `netreact doctor` after editing. |
 | A service reports a port in use | Check its log for the requested port. Close the process using it or pick a different port in the service's launch arguments. |
-| PowerShell blocks `npm.ps1` | Use `npm.cmd` in the terminal, for example `npm.cmd install --prefix ./frontend`. Keep `command: npm` in YAML for the standard Windows Node installation. |
+| PowerShell blocks `npm.ps1` | Use `npm.cmd` in the terminal, for example `npm.cmd install --prefix ./frontend`. Keep `command: npm` for regular frontend services on Windows. |
 | Services shows No URL detected | Read the service tab for startup errors or a custom address message. NetReact recognizes the usual ASP.NET Core, Angular, and Vite listening messages. |
 | Windows denies access during a tool update | Exit running NetReact sessions with Ctrl+C, wait for the shell prompt, then retry the update. |
 
@@ -311,6 +479,6 @@ Check your installed versions with `dotnet --list-sdks`, `node --version`, and `
 
 When you [report a bug](https://github.com/Tanish15-gif/netreact-devrunner/issues), include your OS, terminal, `netreact --info` output, and a minimal configuration. For build and verification instructions, see [Contributing](CONTRIBUTING.md). Project discussions follow the [code of conduct](CODE_OF_CONDUCT.md). Report security concerns through the [private reporting guide](SECURITY.md).
 
-NetReact DevRunner was created by [Tanish Gupta](https://github.com/Tanish15-gif). [Lakshmana Pandian](https://github.com/lakshpandya27) contributed backend selection, Expo support, terminal improvements, and the website’s 3D visualization.
+NetReact DevRunner was created by [Tanish Gupta](https://github.com/Tanish15-gif). [Lakshmana Pandian](https://github.com/lakshpandya27) contributed backend selection, Expo support, terminal improvements, service lifecycle controls, observability, networking, workflows, and the website’s 3D visualization.
 
 NetReact DevRunner uses the [MIT license](LICENSE). The package includes [notices for its bundled libraries](THIRD-PARTY-NOTICES.md).

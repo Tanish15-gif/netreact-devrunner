@@ -4,13 +4,22 @@
 
 Start your ASP.NET Core API and React, Angular, or Expo dev server with one command. Each service has a scrollable log tab. Press **Ctrl+U** to see their listening addresses, or restart one service while the other keeps running.
 
-**New in 0.8.0.** Drag to select text directly in the dashboard. On Windows, the interactive **Services** panel shows live CPU and RAM for each service when the terminal is wide enough. Run `netreact init --force` to regenerate an existing configuration.
+## What’s new in 0.8.0
 
-[Install](#install) · [Set up your app](#set-up-your-own-app) · [Angular](#angular-projects) · [YAML reference](#configuration-reference) · [CLI walkthrough](#cli-walkthrough) · [Troubleshooting](#troubleshooting)
+- **Independent restarts.** Restart the API while the frontend keeps running. On Windows, service controls target the selected process group. A manual stop cancels pending startup too.
+- **Dashboard.** Drag to select text. Widen the terminal on Windows to see live CPU and RAM. HTTP readiness probes report startup latency percentiles.
+- **Configuration.** Repeat project selection with `netreact init --force`, use YAML overlays with `--env`, and map locally stored secrets to service environment variables.
+- **Recovery.** Gate startup on HTTP or TCP readiness, run setup and cleanup hooks, and configure restart delays or sustained CPU and memory limits.
+- **Automation.** Run parallel or dependent tasks, schedule commands, save a configuration choice and load trusted CLI plugins on demand.
+- **Networking and diagnostics.** Select available ports, test slow connections through a local proxy, stream JSON events, or export metrics and traces over OTLP.
+
+[Website](https://lakshpandya27.github.io/net-react-promo-web/) · [Browser playground](https://lakshpandya27.github.io/net-react-promo-web/playground/) · [Full configuration examples](https://github.com/Tanish15-gif/netreact-devrunner#configuration-reference)
+
+[Install](#install) · [Set up your app](#set-up-your-own-app) · [New controls](#try-the-new-controls) · [Angular](#angular-projects) · [Expo](#expo-projects) · [YAML reference](#configuration-reference) · [CLI walkthrough](#cli-walkthrough) · [Troubleshooting](#troubleshooting)
 
 ## Install
 
-Install the .NET 10 or 11 SDK and the Node.js version your frontend requires. NetReact is a .NET tool. Install it once from your terminal:
+Install the .NET 10 or 11 SDK and the Node.js version your frontend requires. NetReact is a .NET tool. Install it once from your terminal.
 
 ```sh
 dotnet tool install --global NetReact.DevRunner
@@ -39,7 +48,7 @@ Portfolio/
 netreact init
 ```
 
-NetReact looks up to three folder levels deep for ASP.NET Core and npm frontend projects. It detects a `dev` script or a `start` script in an Angular or Expo project. If several projects match, run `init` in an interactive terminal and choose the projects you want. If it prints **check this path**, set that service's `workingDirectory` yourself. To choose projects again and replace an existing configuration, run `netreact init --force`. Save any custom settings you want to keep first.
+NetReact looks up to three folder levels deep for ASP.NET Core and npm frontend projects. It detects a `dev` script or a `start` script in an Angular or Expo project. If several projects match, run `init` in an interactive terminal and choose the projects you want. If it prints **check this path**, set that service's `workingDirectory` yourself. To choose projects again and replace an existing configuration, run `netreact init --force`. Back up custom settings first. NetReact writes the new configuration to a temporary file before replacing the original. It does not merge custom services or workflows.
 
 For this layout, the backend runs in `./Backend` and the frontend runs in `./frontend`. See the annotated [configuration reference](#configuration-reference) or copy the YAML shown below into your application as `devrunner.yaml`.
 
@@ -88,14 +97,14 @@ Each key under `services` is a name you choose. For example, `backend` is the na
 version: 1
 services:
   backend:
-    workingDirectory: ./Backend # Folder containing the web .csproj
+    workingDirectory: ./Backend       # Folder containing the web .csproj
     command: dotnet
-    args: [run]
+    args: [run, --project, "Portfolio.Api.csproj"]
     # If your API serves this endpoint, uncomment it to enable a readiness check.
     # readyUrl: http://localhost:5083/health
 
   frontend:
-    workingDirectory: ./frontend # Folder containing package.json
+    workingDirectory: ./frontend      # Folder containing package.json
     command: npm
     args: [run, dev]
 ```
@@ -115,9 +124,44 @@ services:
 | The web `.csproj` is next to `devrunner.yaml`                                                            | `workingDirectory: .`               |
 | The web project is in `src/Store.Api/`                                                                   | `workingDirectory: ./src/Store.Api` |
 | The frontend manifest is in `Client App/package.json`                                                    | `workingDirectory: "./Client App"`  |
-| The config is in `config/dev.yaml` and the frontend is its sibling directory `frontend/` at the app root | `workingDirectory: ../frontend`     |
+| The frontend is in `frontend/` beside `devrunner.build.yaml` | `workingDirectory: ./frontend` |
 
-Match the capitalization on disk so the same file works across platforms. When using `netreact start --config ./config/dev.yaml`, the CLI still resolves service paths from `config/`. Review configurations before running them because each command runs with your account's permissions.
+Keep service folders inside the directory containing the YAML file. For sibling projects, put the file in their common parent. Paths such as `../frontend` are rejected. Match the capitalization on disk and review unfamiliar configurations before running them. Commands execute with your account's permissions.
+
+## Try the new controls
+
+Start your app with `netreact start`. From a second terminal in the same project folder, check the running services and restart the API.
+
+```sh
+netreact connect --command status
+netreact connect --command "restart backend"
+```
+
+Check the first terminal for the new API process. The frontend stays running. To stop or start it independently, use `stop frontend` or `start frontend` with `--command`.
+
+### Use a staging overlay
+
+Keep your main `devrunner.yaml` and save the following as `devrunner.staging.yaml` next to it.
+
+```yaml
+services:
+  frontend:
+    env:
+      VITE_API_URL: "https://staging.example.com"
+```
+
+```sh
+netreact validate --env staging
+netreact start --env staging
+```
+
+The frontend inherits its command and working directory from the base file. Vite exposes `VITE_*` values to the browser, so keep credentials out of them. Use the [service secrets guide](https://github.com/Tanish15-gif/netreact-devrunner#environments-and-secrets) for private backend values.
+
+### Choose a log format
+
+Use `netreact start --format json > session.jsonl` to save one event per line, including lifecycle hook output. Use `--plain` for readable logs or omit both options for the interactive dashboard.
+
+For ready-to-adapt examples, see [workflows and schedules](https://github.com/Tanish15-gif/netreact-devrunner#workflows-and-schedules), [proxy and ports](https://github.com/Tanish15-gif/netreact-devrunner#local-proxy-and-ports) and [OpenTelemetry](https://github.com/Tanish15-gif/netreact-devrunner#export-json-or-opentelemetry).
 
 ## CLI walkthrough
 
@@ -161,7 +205,7 @@ Use `build backend`, `build frontend`, or `build all` in the **NetReact** tab. *
 ```text
 Services
 .NET              Running    http://localhost:5083
-Angular           Running    http://localhost:4200/
+React             Running    http://localhost:5173/
 ```
 
 To restart just the API, enter `restart backend` at this prompt. Then enter `status` to check the services. These commands run inside the session.
@@ -192,12 +236,12 @@ To find an earlier error, close the shortcuts panel, switch to the service tab, 
 | Command or setting                            | When to use it                                                                                                    |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `netreact validate`                           | Check YAML and service folders before launching processes.                                                        |
-| `netreact start --config ./configs/demo.yaml` | Use an alternate config. Service paths are relative to that file. `doctor` and `validate` also accept `--config`. |
-| `netreact start --plain`                      | Keep labeled stdout and stderr in terminal scrollback. Redirecting input or output also selects this mode.        |
+| `netreact start --config ./devrunner.build.yaml` | Use an alternate config. Service paths are relative to that file. `doctor` and `validate` also accept `--config`. |
+| `netreact start --plain`                      | Keep labeled stdout and stderr in terminal scrollback. Redirected sessions default to this mode unless you request JSON.        |
 | `netreact start --help`                       | See launch options and keyboard controls from the shell.                                                          |
 | `netreact --info`                             | Show the tool version, runtime, OS, and default config path.                                                      |
 
-**Exit behavior.** In the interactive CLI you can restart a service after it exits. In plain mode the first observed service exit stops the remaining services and supplies the session exit code. Ctrl+C requests shutdown and returns 130.
+**Exit behavior.** In the interactive CLI you can restart a service after it exits. In plain and JSON modes, an unexpected nonzero exit can trigger a configured retry. Otherwise the first service process to exit ends the session with its exit code and stops the remaining services. Ctrl+C requests shutdown and returns 130.
 
 ## Troubleshooting
 
@@ -206,6 +250,6 @@ To find an earlier error, close the shortcuts panel, switch to the service tab, 
 | `devrunner.yaml` cannot be found                   | Run `netreact --info` to see the expected path. Open the app root or pass `--config` to `start`.                                                          |
 | npm reports a missing `package.json` or npm script | Check the frontend's `workingDirectory` and the `dev` or `start` script in its manifest. Run `netreact doctor` after editing.                             |
 | A service reports a port in use                    | Check its log for the requested port. Close the process using it or pick a different port in the service's launch arguments.                              |
-| PowerShell blocks `npm.ps1`                        | Use `npm.cmd` in the terminal, for example `npm.cmd install --prefix ./frontend`. Keep `command: npm` in YAML for the standard Windows Node installation. |
+| PowerShell blocks `npm.ps1`                        | Use `npm.cmd` in the terminal, for example `npm.cmd install --prefix ./frontend`. Keep `command: npm` for regular frontend services on Windows. |
 | Services shows No URL detected                     | Read the service tab for startup errors or a custom address message. NetReact recognizes the usual ASP.NET Core, Angular, and Vite listening messages.    |
-| Windows denies access during a tool update         | Exit running NetReact sessions with Ctrl+C, wait for the shell prompt, then retry the update from the same local package source.                          |
+| Windows denies access during a tool update         | Exit running NetReact sessions with Ctrl+C, wait for the shell prompt, then retry the update.                          |
