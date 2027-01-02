@@ -168,13 +168,35 @@ public static class ServiceRunner
             report(new(name, ServiceUpdateKind.Starting, "Starting..."));
             try
             {
-                var child = StartService(name, services[name]!, configDirectory, watch, report, host);
+                var service = services[name]!;
+                if (!string.IsNullOrWhiteSpace(service.PreStart))
+                {
+                    report(new(name, ServiceUpdateKind.Notice, $"Running PreStart: {service.PreStart}"));
+                    var startInfo = new ProcessStartInfo
+                    {
+                        FileName = service.PreStart,
+                        WorkingDirectory = Path.GetFullPath(service.WorkingDirectory!, configDirectory),
+                        UseShellExecute = false
+                    };
+                    using var process = Process.Start(startInfo);
+                    if (process is not null)
+                    {
+                        process.WaitForExit();
+                        if (process.ExitCode != 0)
+                        {
+                            report(new(name, ServiceUpdateKind.Failure, $"PreStart failed with exit code {process.ExitCode}."));
+                            return false;
+                        }
+                    }
+                }
+
+                var child = StartService(name, service, configDirectory, watch, report, host);
                 running.Add(name, child);
                 ReleaseProcess(child);
                 report(new(name, ServiceUpdateKind.Started, $"Started (PID {child.Process.Id})."));
                 if (showMetrics && child.Group.TryReadCpuTime(out TimeSpan cpuTime))
                     child.CpuBaseline = (cpuTime, Stopwatch.GetTimestamp());
-                if (services[name]!.ReadyUrl is string url)
+                if (service.ReadyUrl is string url)
                 {
                     report(new(name, ServiceUpdateKind.WaitingForReady, $"Waiting for {url}"));
                     child.Probe = ProbeAsync(name, url, report, child.ProbeLifetime.Token);
@@ -430,7 +452,7 @@ public static class ServiceRunner
                 throw new InvalidOperationException("The process did not start.");
             }
 
-            return new RunningService(name, process, exit.Task, new ServiceProcessGroup(process));
+            return new RunningService(name, process, exit.Task, new ServiceProcessGroup(process), service.PostStop, Path.GetFullPath(service.WorkingDirectory!, configDirectory));
         }
         catch
         {
@@ -511,6 +533,19 @@ public static class ServiceRunner
                 if (!service.Process.HasExited) service.Process.Kill(entireProcessTree: true);
                 await service.Process.WaitForExitAsync().WaitAsync(ShutdownTimeout);
                 report(new(service.Name, ServiceUpdateKind.Stopped, "Stopped."));
+
+                if (!string.IsNullOrWhiteSpace(service.PostStop))
+                {
+                    report(new(service.Name, ServiceUpdateKind.Notice, $"Running PostStop: {service.PostStop}"));
+                    var startInfo = new ProcessStartInfo
+                    {
+                        FileName = service.PostStop,
+                        WorkingDirectory = service.WorkingDirectory,
+                        UseShellExecute = false
+                    };
+                    using var process = Process.Start(startInfo);
+                    process?.WaitForExit();
+                }
             }
             catch (Exception ex) when (ex is Win32Exception or TimeoutException or InvalidOperationException or AggregateException)
             {
@@ -519,7 +554,7 @@ public static class ServiceRunner
         }
     }
 
-    private sealed record RunningService(string Name, Process Process, Task<int> ExitCode, ServiceProcessGroup Group) : IDisposable
+    private sealed record RunningService(string Name, Process Process, Task<int> ExitCode, ServiceProcessGroup Group, string? PostStop, string WorkingDirectory) : IDisposable
     {
         public CancellationTokenSource ProbeLifetime { get; } = new();
         public Task Probe { get; set; } = Task.CompletedTask;

@@ -26,6 +26,34 @@ public static class YamlConfigFile
         }
     }
 
+    public static DevRunnerConfig Read(string path, string? env)
+    {
+        var baseConfig = Read(path) ?? throw new InvalidDataException("Base configuration is empty.");
+
+        if (string.IsNullOrWhiteSpace(env))
+        {
+            return baseConfig;
+        }
+
+        if (env.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || env.Contains("..") || Path.IsPathRooted(env))
+        {
+            throw new ArgumentException($"Environment name '{env}' is unsafe.", nameof(env));
+        }
+
+        var directory = Path.GetDirectoryName(path) ?? throw new InvalidDataException("Could not determine config directory.");
+        var fileName = Path.GetFileNameWithoutExtension(path);
+        var extension = Path.GetExtension(path);
+        var overlayPath = Path.Combine(directory, $"{fileName}.{env}{extension}");
+
+        if (!File.Exists(overlayPath))
+        {
+            throw new FileNotFoundException($"Environment configuration file not found: {overlayPath}", overlayPath);
+        }
+
+        var overlayConfig = Read(overlayPath);
+        return ConfigOverlay.Merge(baseConfig, overlayConfig);
+    }
+
     public static IEnumerable<string> GetErrors(DevRunnerConfig? config, string configDirectory)
     {
         if (config is null)
@@ -78,9 +106,30 @@ public static class YamlConfigFile
             {
                 yield return $"Service '{name}' needs a workingDirectory.";
             }
-            else if (!Directory.Exists(Path.Combine(configDirectory, service.WorkingDirectory)))
+            else
             {
-                yield return $"Service '{name}' cannot find folder '{service.WorkingDirectory}'.";
+                var fullRoot = Path.GetFullPath(configDirectory);
+                var targetPath = Path.GetFullPath(Path.Combine(configDirectory, service.WorkingDirectory));
+                if (!targetPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    yield return $"Service '{name}' has an unsafe workingDirectory outside the configuration root.";
+                }
+                else if (!Directory.Exists(targetPath))
+                {
+                    yield return $"Service '{name}' cannot find folder '{service.WorkingDirectory}'.";
+                }
+                else
+                {
+                    if (service.PreStart is not null && !File.Exists(Path.Combine(targetPath, service.PreStart)))
+                    {
+                        yield return $"Service '{name}' cannot find PreStart file '{service.PreStart}'.";
+                    }
+
+                    if (service.PostStop is not null && !File.Exists(Path.Combine(targetPath, service.PostStop)))
+                    {
+                        yield return $"Service '{name}' cannot find PostStop file '{service.PostStop}'.";
+                    }
+                }
             }
         }
     }

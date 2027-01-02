@@ -32,19 +32,24 @@ public sealed class StartCommand : AsyncCommand<StartCommand.Settings>
     )
     {
         var configFileName = settings.Config;
-        string configPath;
-        string configDirectory;
+        string configPath = string.Empty;
+        string configDirectory = string.Empty;
 
         DevRunnerConfig? config;
         try
         {
             configPath = Path.GetFullPath(configFileName);
             configDirectory = Path.GetDirectoryName(configPath)!;
-            config = YamlConfigFile.Read(configPath);
+            config = YamlConfigFile.Read(configPath, settings.Env);
         }
-        catch (FileNotFoundException)
+        catch (FileNotFoundException e) when (e.FileName == configPath)
         {
             Console.Error.WriteLine($"{configFileName} was not found. Run netreact init or specify --config.");
+            return 1;
+        }
+        catch (FileNotFoundException e)
+        {
+            Console.Error.WriteLine($"Environment configuration file '{Path.GetFileName(e.FileName)}' was not found for environment '{settings.Env}'.");
             return 1;
         }
         catch (Exception exception) when (

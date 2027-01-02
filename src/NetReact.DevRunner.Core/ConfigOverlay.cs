@@ -35,7 +35,9 @@ public static class ConfigOverlay
                         ReadyUrl = overlayService.ReadyUrl ?? baseService.ReadyUrl,
                         Command = overlayService.Command ?? baseService.Command,
                         Args = overlayService.Args ?? baseService.Args,
-                        Env = MergeEnv(baseService.Env, overlayService.Env)
+                        Env = MergeEnv(baseService.Env, overlayService.Env),
+                        PreStart = overlayService.PreStart ?? baseService.PreStart,
+                        PostStop = overlayService.PostStop ?? baseService.PostStop
                     };
                 }
                 else
@@ -46,7 +48,9 @@ public static class ConfigOverlay
                         ReadyUrl = overlayService.ReadyUrl,
                         Command = overlayService.Command,
                         Args = overlayService.Args,
-                        Env = overlayService.Env is null ? null : new Dictionary<string, string?>(overlayService.Env)
+                        Env = overlayService.Env is null ? null : new Dictionary<string, string?>(overlayService.Env),
+                        PreStart = overlayService.PreStart,
+                        PostStop = overlayService.PostStop
                     };
                 }
             }

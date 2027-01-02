@@ -13,4 +13,6 @@ public sealed class ServiceConfig
     public string? Command { get; set; }
     public List<string?>? Args { get; set; }
     public Dictionary<string, string?>? Env { get; set; }
+    public string? PreStart { get; set; }
+    public string? PostStop { get; set; }
 }
