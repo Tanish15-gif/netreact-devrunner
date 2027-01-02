@@ -69,6 +69,11 @@ public static class YamlConfigFile
                 yield return $"Service '{name}' has a null argument.";
             }
 
+            if (service.Env?.Values.Any(v => v is null) == true)
+            {
+                yield return $"Service '{name}' has a null environment variable value.";
+            }
+
             if (string.IsNullOrWhiteSpace(service.WorkingDirectory))
             {
                 yield return $"Service '{name}' needs a workingDirectory.";
